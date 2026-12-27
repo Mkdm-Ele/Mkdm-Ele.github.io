@@ -139,7 +139,8 @@ export function initRobot() {
    controls.autoRotate = false; rotateButton.setAttribute('aria-pressed','false');rotateButton.querySelector('span').textContent='Auto-rotate';
    controls.minDistance = nav ? 1.5 : .65; controls.maxDistance = nav ? 60 : 3.5;
    camera.fov = nav ? 40 : 31; camera.far = nav ? 120 : 30; camera.updateProjectionMatrix();
-   key.position.set(...(nav ? [3,9,6] : [1,2.5,1.5]));
+   key.position.set(...(nav ? [7,9,3] : [1,2.5,1.5]));
+   key.shadow.intensity=nav ? .36 : 1;
    const extent = nav ? 9 : 1.6;
    Object.assign(key.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,far:nav?30:6});key.shadow.camera.updateProjectionMatrix();
   }
@@ -204,7 +205,7 @@ export function initRobot() {
      const joint=robot.joints[name];
      if (!joint || clip.frames.some(frame=>frame.joints[i]<joint.limit.lower-.001 || frame.joints[i]>joint.limit.upper+.001)) throw new Error('Episode joint outside model limits: '+name);
     });
-    vopScene = createEpisodeScene(clip,{scene,camera,controls,robotRoot});vopScene.setVisible(false);
+    vopScene = createEpisodeScene(clip,{scene,camera,controls,robotRoot,renderer});vopScene.setVisible(false);
     vopScene.setPathVisible(document.querySelector('#vop-trail').checked);
     vopSample = createEpisodeSample(clip);perception = createPerceptionMap(clip);vopClip=clip;
     document.querySelector('#vop-dynamic-count').textContent=clip.obstacles.filter(o=>o.kind==='dynamic').length;
@@ -367,7 +368,7 @@ export function initRobot() {
    dial.rotation.y -= Math.min(elapsed, .1) * (mode === 'run' ? speed : .23);
   }
   controls.update(Math.min(elapsed, .1));
-  if(mode==='vop')vopScene.updateOcclusion();
+  if(mode==='vop')vopScene.updateOcclusion(elapsed);
   renderer.render(scene, camera);
  });
  renderer.domElement.addEventListener('webglcontextlost', event => {

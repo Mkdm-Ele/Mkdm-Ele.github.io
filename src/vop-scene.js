@@ -1,32 +1,80 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { episodePosition } from './vop-episode.js';
 
 const zUpToView = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), -Math.PI/2);
-export function createEpisodeScene(clip, { scene, camera, controls, robotRoot }) {
+function roundedPost(radius,height) {
+ const bevel=radius*.19, profile=[new THREE.Vector2(0,-height/2)];
+ for(const side of [-1,1])for(let i=0;i<=9;i++){
+  const angle=(i/9+(side-1)/2)*Math.PI/2;
+  profile.push(new THREE.Vector2(radius-bevel+bevel*Math.cos(angle),side*(height/2-bevel)+bevel*Math.sin(angle)));
+ }
+ profile.push(new THREE.Vector2(0,height/2));
+ return new THREE.LatheGeometry(profile,64).rotateX(Math.PI/2);
+}
+
+function gradientTexture(radial,stops){
+ const canvas=document.createElement('canvas');
+ canvas.width=radial?128:4;canvas.height=radial?128:256;
+ const ctx=canvas.getContext('2d');
+ const gradient=radial?ctx.createRadialGradient(64,64,0,64,64,64):ctx.createLinearGradient(0,0,0,256);
+ for(const [offset,color] of stops)gradient.addColorStop(offset,color);
+ ctx.fillStyle=gradient;ctx.fillRect(0,0,canvas.width,canvas.height);
+ const texture=new THREE.CanvasTexture(canvas);
+ texture.colorSpace=THREE.SRGBColorSpace;
+ return texture;
+}
+
+export function createEpisodeScene(clip, { scene, camera, controls, robotRoot, renderer }) {
  const world = new THREE.Group(); world.name = 'VOP-Nav episode'; world.quaternion.copy(zUpToView); scene.add(world);
  const [xmin,xmax,ymin,ymax] = clip.room_bounds;
  const width = xmax-xmin, depth = ymax-ymin;
  const origin = clip.env_origin;
  const surface = new THREE.Mesh(new THREE.PlaneGeometry(width + .8, depth + .8),
-  new THREE.MeshStandardMaterial({ color: 0xe5eaed, roughness: .95 }));
+  new THREE.MeshStandardMaterial({ color: 0xe6ecf0, roughness: .34 }));
  surface.position.set((xmin+xmax)/2, (ymin+ymax)/2, -.01); surface.receiveShadow = true; world.add(surface);
  const points = [];
  for (let x=Math.ceil(xmin); x<=xmax; x+=.5) points.push(x,ymin,0,x,ymax,0);
  for (let y=Math.ceil(ymin); y<=ymax; y+=.5) points.push(xmin,y,0,xmax,y,0);
  const grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3)),
-  new THREE.LineBasicMaterial({color:0xcad3da, transparent:true, opacity:.48})); world.add(grid);
- const materials = {
-  dynamic: new THREE.MeshStandardMaterial({ color:0xff7b42, roughness:.7, transparent:true, opacity:.74 }),
-  static: new THREE.MeshStandardMaterial({ color:0xa6b3c0, roughness:.85 }),
-  wall: new THREE.MeshStandardMaterial({ color:0x9eacb8, roughness:.9, transparent:true, opacity:.16, depthWrite:false }),
- };
+  new THREE.LineBasicMaterial({color:0xcad3da, transparent:true, opacity:.17})); world.add(grid);
+ // Keep the studio reflections local to the arena so Go2 retains its own finish.
+ const room=new RoomEnvironment(), generator=new THREE.PMREMGenerator(renderer);
+ const envMap=generator.fromScene(room,.04).texture;
+ generator.dispose();room.dispose();
+ const wallMaterial=new THREE.MeshStandardMaterial({
+  color:0xd2dce5,roughness:.83,envMap,envMapIntensity:.26,
+  map:gradientTexture(false,[[0,'#fff'],[.8,'#eef1f4'],[.96,'#e0e5ec'],[1,'#bdc6d0']])
+ });
+ const footprint=new THREE.PlaneGeometry();
+ const contact=new THREE.MeshBasicMaterial({
+  map:gradientTexture(true,[[0,'#ffffffff'],[.4,'#ffffffcc'],[.58,'#ffffff61'],[.8,'#ffffff17'],[1,'#ffffff00']]),
+  color:0x223649,transparent:true,opacity:.47,depthWrite:false
+ });
+ const geometries=new Map();
  const obstacles = clip.obstacles.map(obstacle => {
   const d = obstacle.dimensions_m;
-  const geometry = obstacle.shape === 'box' ? new THREE.BoxGeometry(...d) : new THREE.CylinderGeometry(d[0],d[0],d[1],32).rotateX(Math.PI/2);
-  const material = materials[obstacle.kind === 'dynamic' ? 'dynamic' : obstacle.kind === 'wall' ? 'wall' : 'static'];
-  const mesh = new THREE.Mesh(geometry,material.clone());mesh.material.transparent=true; mesh.name=obstacle.id; mesh.castShadow=obstacle.kind!=='wall'; mesh.receiveShadow=true;
-  if (obstacle.kind === 'wall') {
-   mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry),new THREE.LineBasicMaterial({color:0x96a6b4,transparent:true,opacity:.38})));
+  const wall=obstacle.kind==='wall',moving=obstacle.kind==='dynamic',post=obstacle.shape==='cylinder';
+  const key=obstacle.kind+':'+d.join(',');
+  if(!geometries.has(key)){
+   const geometry=post?roundedPost(...d):new RoundedBoxGeometry(...d,wall?3:4,wall?.024:.044);
+   if(wall){
+    const {uv,position}=geometry.attributes;
+    for(let i=0;i<uv.count;i++)uv.setY(i,.5+position.getZ(i)/d[2]);
+   }
+   geometries.set(key,geometry);
+  }
+  const material=wall?wallMaterial:new THREE.MeshPhysicalMaterial({
+   color:moving?0xec6933:0x91a7bc,roughness:.34,metalness:moving?.02:.04,
+   envMap,envMapIntensity:.6,clearcoat:.2,clearcoatRoughness:.28,transparent:true
+  });
+  const mesh=new THREE.Mesh(geometries.get(key),material);
+  mesh.name=obstacle.id;mesh.castShadow=!wall;mesh.receiveShadow=true;
+  if(!wall){
+   const spot=new THREE.Mesh(footprint,contact);
+   spot.scale.set(post?3.85*d[0]:2.2*d[0],post?3.85*d[0]:2.2*d[1],1);
+   world.add(spot);mesh.userData.spot=spot;
   }
   world.add(mesh); return mesh;
  });
@@ -94,10 +142,10 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
   if(following() && latest){
    lastYaw=followPose();
    lastFollow.copy(position);
-   const offset=view==='side'?new THREE.Vector3(-.45,1.25,2.65):new THREE.Vector3(-2.55,1.55,0);
+   const offset=view==='side'?new THREE.Vector3(-2.15,2.35,4.65):new THREE.Vector3(-2.55,1.55,0);
    offset.applyAxisAngle(upAxis,lastYaw).multiplyScalar(Math.max(1,Math.min(1.7,1/camera.aspect)));
    camera.position.copy(position).add(offset);
-   controls.target.set(view==='side'?.25:.85,0,0).applyAxisAngle(upAxis,lastYaw).add(position);
+   controls.target.set(view==='side'?.72:.85,.28,0).applyAxisAngle(upAxis,lastYaw).add(position);
   }else if(view==='overview'){
    // Keep the sightline on the corridor axis even when both markers are off-center.
    const scale=Math.max(1,Math.min(2,1.18/camera.aspect));
@@ -124,7 +172,14 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
   latest=sample;
   episodePosition(sample.robot,origin,robotRoot.position);
   quaternion.fromArray(sample.robot,3);robotRoot.quaternion.copy(zUpToView).multiply(quaternion);
-  sample.obstacles.forEach((pose,i)=>{localPosition(pose,obstacles[i]);obstacles[i].quaternion.fromArray(pose,3);});
+  sample.obstacles.forEach((pose,i)=>{
+   const mesh=obstacles[i],spot=mesh.userData.spot;
+   localPosition(pose,mesh);mesh.quaternion.fromArray(pose,3);
+   if(spot){
+    spot.position.copy(mesh.position).setZ(.003);
+    spot.quaternion.copy(mesh.quaternion);
+   }
+  });
   traveledGeometry.setDrawRange(0,Math.min(sample.frameIndex*6,ribbon.length/3));
   halo.position.set(sample.robot[0]-origin[0],sample.robot[1]-origin[1],.03);
   direction.set(1,0,0).applyQuaternion(quaternion);direction.z=0;direction.normalize();
@@ -136,7 +191,7 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
    lastFollow.copy(position);lastYaw=nextYaw;
   }
  }
- function updateOcclusion(){
+ function updateOcclusion(elapsed){
   if(!active)return;
   world.updateMatrixWorld(true);
   bodyAxis.set(1,0,0).applyQuaternion(robotRoot.quaternion);
@@ -153,10 +208,15 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
   updateLabel(startLabel,start);
   updateLabel(goalLabel,goal);
   obstacles.forEach((mesh,i)=>{
+   if(clip.obstacles[i].kind==='wall'){
+    // Only cut away the near wall when the camera leaves the corridor.
+    const side=-mesh.position.y;
+    mesh.visible=(camera.position.z-side)*Math.sign(side)<-.05;
+    return;
+   }
    const occluded=rays.some(({ray})=>ray.intersectObject(mesh,false).length>0);
-   const kind=clip.obstacles[i].kind;
-   mesh.material.opacity=occluded?.12:kind==='wall'?.16:kind==='dynamic'?.74:1;
-   mesh.material.depthWrite=!occluded&&kind!=='wall';
+   mesh.material.opacity=THREE.MathUtils.damp(mesh.material.opacity,occluded?.12:1,16,elapsed);
+   mesh.material.depthWrite=!occluded;
   });
  }
  return { world, update, fit, setView, updateOcclusion,
