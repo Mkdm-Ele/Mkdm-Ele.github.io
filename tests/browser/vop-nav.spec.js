@@ -17,7 +17,7 @@ test('VOP-Nav replays the full episode, changes camera, seeks all objects and en
  await page.setViewportSize({width:1440,height:1200});await open(page);expect(requests).toHaveLength(0);
  await page.getByRole('button',{name:'VOP-Nav',exact:true}).click();
  await expect(page.locator('#vop-readout')).toBeVisible();
- await expect(page.locator('[data-vop-view="follow"]')).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('[data-vop-view="overview"]')).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('#vop-trail')).not.toBeChecked();
  await page.locator('[data-vop-view="overview"]').click();
  await page.locator('#vop-trail').check();
@@ -30,9 +30,12 @@ test('VOP-Nav replays the full episode, changes camera, seeks all objects and en
  const middle=await page.locator('#robot-viewport canvas').screenshot();expect(start.equals(middle)).toBe(false);
  const time=await page.locator('#run-progress').inputValue();await page.waitForTimeout(180);
  expect(await page.locator('#run-progress').inputValue()).toBe(time);
- await page.getByRole('button',{name:'Follow Go2',exact:true}).click();
- await expect(page.locator('[data-vop-view="follow"]')).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'Side follow',exact:true}).click();
+ await expect(page.locator('[data-vop-view="side"]')).toHaveAttribute('aria-pressed','true');
  const follow=await page.locator('#robot-viewport canvas').screenshot();expect(follow.equals(middle)).toBe(false);
+ await page.getByRole('button',{name:'Rear follow',exact:true}).click();
+ await expect(page.locator('[data-vop-view="rear"]')).toHaveAttribute('aria-pressed','true');
+ const rear=await page.locator('#robot-viewport canvas').screenshot();expect(rear.equals(follow)).toBe(false);
  await page.locator('[data-vop-view="top"]').click();
  await page.locator('#vop-trail').uncheck();await page.locator('#reset-view').click();
  await page.locator('[data-vop-view="overview"]').click();

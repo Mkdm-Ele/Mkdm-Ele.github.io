@@ -1,3 +1,4 @@
+import { buildBlog } from './blog-files.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 // Physical entry pages work on static hosting without a catch-all rewrite.
 // Article addresses use /blog/?post=slug so direct links also survive refresh.
@@ -9,3 +10,5 @@ for (const [page, title] of [['blog', 'Notebook'], ['admin', 'Writer’s desk']]
     .replace('</head>', page === 'admin' ? '<meta name="robots" content="noindex,nofollow"></head>' : '</head>');
   await writeFile(new URL('index.html', path), output);
 }
+
+await buildBlog();

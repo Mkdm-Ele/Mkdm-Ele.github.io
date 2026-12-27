@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const origin = 'https://uodpghphgcgryxkmocst.supabase.co';
+const origin = 'http://localhost:5173';
 const ownerId = '11111111-1111-4111-8111-111111111111';
 const timestamp = '2026-09-16T01:00:00.000Z';
 const post = {
@@ -13,28 +13,17 @@ const post = {
 async function mockApi(page, { admin = false, loggedIn = false, empty = false, initialPosts } = {}) {
   let posts = initialPosts || (empty ? [] : [{ ...post }]);
   let clock = 0;
-  if (loggedIn) {
-    const user = { id: ownerId, aud: 'authenticated', role: 'authenticated', email: 'owner@example.test',
-      app_metadata: { provider: 'github', providers: ['github'] }, user_metadata: {} };
-    await page.addInitScript(({ user }) => {
-      const encode = value => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-      const expiry = Math.floor(Date.now() / 1000) + 3600;
-      const token = encode({ alg: 'HS256' }) + '.' + encode({ sub: user.id, exp: expiry, role: 'authenticated' }) + '.fixture';
-      localStorage.setItem('sb-uodpghphgcgryxkmocst-auth-token',
-        JSON.stringify({ access_token: token, refresh_token: 'fixture', token_type: 'bearer',
-          expires_in: 3600, expires_at: expiry, user }));
-    }, { user });
-  }
-  await page.route(origin + '/**', async route => {
+  await page.route(origin + '/blog/posts**', route=>{
+    const path=new URL(route.request().url()).pathname;
+    const live=posts.filter(p=>p.status==='published');
+    const data=path==='/blog/posts.json'?live:live.find(p=>path==='/blog/posts/'+p.slug+'.json');
+    return data ? route.fulfill({json:data}) : route.fulfill({status:404,body:''});
+  });
+  await page.route(origin + '/api/**', async route => {
     const request = route.request();
     const url = new URL(request.url());
-    const json = data => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
-    if (url.pathname.endsWith('/auth/v1/user')) {
-      return loggedIn ? json({ id: ownerId, app_metadata: { provider: 'github' }, user_metadata: {} })
-        : route.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"No session"}' });
-    }
-    if (url.pathname.endsWith('/auth/v1/logout')) return route.fulfill({ status: 204 });
-    if (url.pathname.endsWith('/rpc/is_blog_admin')) return json(admin);
+    const json = data => route.fulfill({ json:data });
+    if (url.pathname==='/api/session') return json(loggedIn?{id:ownerId,admin}:{});
     if (url.pathname.endsWith('/blog_posts')) {
       if (request.method() === 'POST') {
         const next = request.postDataJSON();
@@ -43,20 +32,20 @@ async function mockApi(page, { admin = false, loggedIn = false, empty = false, i
         return json(posts.at(-1));
       }
       if (request.method() === 'PATCH') {
-        const index = posts.findIndex(p => 'eq.' + p.id === url.searchParams.get('id'));
+        const index = posts.findIndex(p => p.id === url.searchParams.get('id'));
         const next = request.postDataJSON();
         posts[index] = { ...posts[index], ...next, updated_at: new Date(Date.parse(timestamp) + ++clock * 1000).toISOString(),
           published_at: next.status === 'published' ? timestamp : posts[index].published_at };
         return json(posts[index]);
       }
       if (request.method() === 'DELETE') {
-        const removed = posts.filter(p => 'eq.' + p.id === url.searchParams.get('id'));
-        posts = posts.filter(p => 'eq.' + p.id !== url.searchParams.get('id'));
+        const removed = posts.filter(p => p.id === url.searchParams.get('id'));
+        posts = posts.filter(p => p.id !== url.searchParams.get('id'));
         return json(removed.map(p => ({ id: p.id })));
       }
       let selected = posts.filter(p =>
         (!url.searchParams.has('slug') || 'eq.' + p.slug === url.searchParams.get('slug')) &&
-        (!url.searchParams.has('id') || 'eq.' + p.id === url.searchParams.get('id')) &&
+        (!url.searchParams.has('id') || p.id === url.searchParams.get('id')) &&
         (!url.searchParams.has('status') || 'eq.' + p.status === url.searchParams.get('status')));
       if (url.searchParams.has('slug') || url.searchParams.has('id')) return json(selected[0] || null);
       return json(selected);
@@ -131,7 +120,7 @@ test('owner can create, preview, save, reopen, publish, unpublish and delete a n
   await expect(page.locator('#view-post')).toHaveAttribute('href', '/blog/?post=a-new-observation');
   await writeMarkdown(page, '## A working idea\n\nUpdated text.');
   await page.getByRole('button', { name: '保存修改' }).click();
-  await expect(page.locator('#editor-status')).toHaveText('已发布。读者现在可以阅读这篇文章。');
+  await expect(page.locator('#editor-status')).toHaveText('已保存到 GitHub，静态网站构建完成后生效。');
   await page.locator('#toggle-shelf').click();
   await page.locator('.editor-meta-wrap > summary').click();
   await page.evaluate(() => scrollTo(0, 0));
@@ -154,7 +143,7 @@ test('notebook has empty, missing and retry states', async ({ page }) => {
   await page.goto('/blog/?post=missing');
   await expect(page.getByRole('heading', { name: 'This page is still blank.' })).toBeVisible();
   await page.unrouteAll();
-  await page.route(origin + '/**', route => route.abort());
+  await page.route(origin + '/blog/posts**', route => route.abort());
   await page.goto('/blog/');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await page.unrouteAll();
@@ -168,13 +157,17 @@ test('homepage keeps the Go2 viewer and research gallery alongside the new blog'
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto('/');
-  await expect(page.locator('#intro-title')).toContainText('Learning to navigate');
+  await expect(page.locator('#intro-title')).toHaveText('Hi, I’m Mkdm-Ele.');
+  await expect(page.locator('.topic-line li')).toHaveText(['Reinforcement Learning','Navigation','Manipulation']);
+  await expect(page.locator('.identity-sub')).toContainText('Incoming graduate student');
+  await expect(page.locator('.quiet-label, .under-console')).toHaveCount(0);
   await expect(page.locator('.stage-word')).toHaveCount(0);
   await expect(page.locator('#model-status')).toHaveText('READY TO EXPLORE', { timeout: 25000 });
   await page.getByRole('button', { name: 'Crouch', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Crouch', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.expand-project').first().click();
   await page.locator('[data-figure="1"]').click();
-  await expect(page.locator('#figure-title')).toHaveText('From perception to action.');
+  await expect(page.locator('#figure-title')).toHaveText('System architecture');
   await page.locator('#figure-open').click();
   await expect(page.locator('#figure-dialog')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -182,6 +175,9 @@ test('homepage keeps the Go2 viewer and research gallery alongside the new blog'
   await expect(page.locator('#blog .journal-row')).toHaveCount(1);
   await page.locator('#blog').screenshot({ path: '.sites-runtime/home-blog.png' });
   await page.setViewportSize({ width: 390, height: 844 });
+  const copy = await page.locator('.intro-copy').boundingBox();
+  const card = await page.locator('.identity-card').boundingBox();
+  expect(card.y).toBeGreaterThanOrEqual(copy.y + copy.height);
   await noOverflow(page);
   expect(pageErrors).toEqual([]);
 });
@@ -195,7 +191,7 @@ test('failed saves keep writing intact and canceling navigation retains unsaved 
   await openShelf(page);
   await page.getByRole('button', { name: '新文章' }).click();
   await expect(page.getByRole('textbox', { name: '文章正文', exact: true })).toContainText('My unsaved text');
-  await page.route(origin + '/rest/v1/blog_posts**', route => {
+  await page.route(origin + '/api/blog_posts**', route => {
     if (route.request().method() === 'POST') return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'permission denied' }) });
     return route.fallback();
   });
@@ -294,7 +290,7 @@ test('existing GFM survives editing and unsafe HTML cannot execute in the writin
   await page.keyboard.insertText('补充一条观察。');
   await expect(editor).toContainText('补充一条观察。');
   await page.locator('#quick-save').click();
-  await expect(page.locator('#editor-status')).toContainText('已发布。');
+  await expect(page.locator('#editor-status')).toContainText('已保存到 GitHub');
   expect(saved.content).toContain('**bold**');
   expect(saved.content).toContain('[a link](https://example.com)');
   expect(saved.content).toContain('const joints = 12;');
@@ -350,7 +346,7 @@ test('images insert centered, drag side by side, undo, reopen and publish withou
   await page.locator('[data-open-post]').click();
   await expect(editor.locator('.blog-image-pair')).toHaveCount(1);
   await page.locator('#publish-post').click();
-  await expect(page.locator('#editor-status')).toContainText('已发布。');
+  await expect(page.locator('#editor-status')).toContainText('已保存到 GitHub');
   const url = await page.locator('#view-post').getAttribute('href');
   await page.goto(url);
   await expect(page.locator('.markdown-body .blog-image-pair > img')).toHaveCount(2);
@@ -366,12 +362,12 @@ test('local image selection, screenshot paste and file drop upload without embed
   const { readFile } = await import('node:fs/promises');
   const bytes = await readFile('public/favicon-32.png');
   let uploads = 0;
-  await page.route(origin + '/storage/v1/object/blog-images/**', async route => {
+  await page.route(origin + '/api/images', async route => {
     uploads++;
     await new Promise(resolve => setTimeout(resolve, 150));
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'blog-images/test.png' }) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ src: '/blog/images/test.png' }) });
   });
-  await page.route(origin + '/storage/v1/object/public/blog-images/**', route => route.fulfill({ contentType: 'image/png', body: bytes }));
+  await page.route(origin + '/blog/images/**', route => route.fulfill({ contentType: 'image/png', body: bytes }));
   await page.goto('/admin/');
   await page.locator('#post-title').fill('Uploaded photos');
   const editor = page.getByRole('textbox', { name: '文章正文', exact: true });
@@ -390,15 +386,15 @@ test('local image selection, screenshot paste and file drop upload without embed
     await expect(editor.locator('img')).toHaveCount(kind === 'paste' ? 2 : 3);
   }
   expect(uploads).toBe(3);
-  expect(await editor.locator('img').evaluateAll(nodes => nodes.every(el => el.src.includes('/storage/v1/object/public/blog-images/')))).toBe(true);
+  expect(await editor.locator('img').evaluateAll(nodes => nodes.every(el => el.src.includes('/blog/images/')))).toBe(true);
   await page.locator('#quick-save').click();
   await expect(page.locator('#editor-status')).toContainText('草稿已保存');
 });
 
 test('missing image storage explains the setup and does not lose the current article', async ({ page }) => {
   await mockApi(page, { admin: true, loggedIn: true, empty: true });
-  await page.route(origin + '/storage/v1/object/blog-images/**', route => route.fulfill({
-    status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: '404', error: 'not_found', message: 'Bucket not found' }),
+  await page.route(origin + '/api/images', route => route.fulfill({
+    status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: '404', error: 'not_found', message: '图片上传尚未启用' }),
   }));
   await page.goto('/admin/');
   await writeMarkdown(page, 'Keep this paragraph.');
@@ -449,7 +445,7 @@ test('image border handles resize proportionally and preserve size through undo,
   await page.locator('.image-dialog [data-insert]').click();
   expect(Math.abs((await img.boundingBox()).width - resized.width)).toBeLessThan(2);
   await page.locator('#quick-save').click();
-  await expect(page.locator('#editor-status')).toContainText('已发布');
+  await expect(page.locator('#editor-status')).toContainText('已保存到 GitHub');
   expect(saved.content).toContain('Field trial mkdm-width:' + Math.round(resized.width));
   expect(saved.content).toContain('![Updated description]');
   expect(saved.content).not.toContain('image-resize-handle');
@@ -552,7 +548,7 @@ End of note.`;
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('公式保持可编辑。');
   await page.locator('#quick-save').click();
-  await expect(page.locator('#editor-status')).toContainText('已发布。');
+  await expect(page.locator('#editor-status')).toContainText('已保存到 GitHub');
   await page.reload();
   await openShelf(page);
   await page.locator('[data-open-post]').click();

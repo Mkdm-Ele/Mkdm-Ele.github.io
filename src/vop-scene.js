@@ -42,9 +42,10 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
   const group=new THREE.Group();localPosition(position,group);group.position.z=.012;
   const ring=new THREE.Mesh(new THREE.RingGeometry(radius-.018,radius+.018,80),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));group.add(ring);
   const center=new THREE.Mesh(new THREE.CircleGeometry(.055,24),new THREE.MeshBasicMaterial({color}));center.position.z=.002;group.add(center);
-  const name=label(text,color===0xff4a00?'#b93600':'#536474');name.position.set(0,0,.35);group.add(name);world.add(group);return group;
+  const name=label(text,color===0xff4a00?'#b93600':'#536474');name.position.set(0,0,.6);group.add(name);world.add(group);return name;
  }
- marker(clip.start,.28,0x718697,'START'); marker(clip.goal,clip.goal_radius,0xff4a00,'GOAL');
+ const startLabel=marker(clip.start,.28,0x718697,'START');
+ const goalLabel=marker(clip.goal,clip.goal_radius,0xff4a00,'GOAL');
  const pathPoints=clip.frames.map(frame=>new THREE.Vector3(frame.robot[0]-origin[0],frame.robot[1]-origin[1],.023));
  const fullPath=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pathPoints),new THREE.LineDashedMaterial({color:0x8798a6,dashSize:.10,gapSize:.08,transparent:true,opacity:.6}));
  fullPath.computeLineDistances();world.add(fullPath);
@@ -58,18 +59,55 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
  const traveled=new THREE.Mesh(traveledGeometry,new THREE.MeshBasicMaterial({color:0xff4a00,side:THREE.DoubleSide}));world.add(traveled);
  const halo=new THREE.Mesh(new THREE.RingGeometry(.32,.345,48),new THREE.MeshBasicMaterial({color:0xff4a00,transparent:true,opacity:.65}));world.add(halo);
  const heading=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(),.8,0xb93600,.16,.10);world.add(heading);
- const raycaster=new THREE.Raycaster(),sight=new THREE.Vector3();
+ const rays=[0,.28,-.28].map(offset=>({offset,ray:new THREE.Raycaster()}));
+ const sight=new THREE.Vector3(),bodyAxis=new THREE.Vector3();
  const position=new THREE.Vector3(), lastFollow=new THREE.Vector3(), direction=new THREE.Vector3();
- const quaternion=new THREE.Quaternion();let view='follow',active=false,latest=null;
+ const quaternion=new THREE.Quaternion();let view='overview',active=false,latest=null;
+ const start=episodePosition(clip.start,origin,new THREE.Vector3()).setY(0);
+ const goal=episodePosition(clip.goal,origin,new THREE.Vector3()).setY(0);
+ const upAxis=new THREE.Vector3(0,1,0);
+ const following=()=>view==='side'||view==='rear';
+ // Smooth recorded headings in a symmetric window so seeking and playback agree.
+ const headings=clip.frames.map(({robot})=>{
+  const axis=new THREE.Vector3(1,0,0).applyQuaternion(quaternion.fromArray(robot,3));
+  return axis.setZ(0).normalize();
+ });
+ const radius=Math.round(.16/clip.dt);
+ const yaw=headings.map((_,i)=>{
+  const sum=new THREE.Vector3();
+  for(let j=Math.max(0,i-radius);j<=Math.min(headings.length-1,i+radius);j++)
+   sum.addScaledVector(headings[j],radius+1-Math.abs(i-j));
+  return Math.atan2(sum.y,sum.x);
+ });
+ let lastYaw=0;
+ function followPose(){
+  const i=latest.frameIndex;
+  position.copy(robotRoot.position).setY(.38);
+  if(i===yaw.length-1)return yaw[i];
+  const mix=(latest.time-clip.times[i])/(clip.times[i+1]-clip.times[i]);
+  const delta=yaw[i+1]-yaw[i];
+  return yaw[i]+mix*Math.atan2(Math.sin(delta),Math.cos(delta));
+ }
  const center=new THREE.Vector3((xmin+xmax)/2,.35,-(ymin+ymax)/2);
  function fit() {
   camera.up.set(0,1,0);
-  if(view==='follow' && latest){
-   episodePosition(latest.robot,origin,position);controls.target.copy(position);lastFollow.copy(position);
-   camera.position.copy(position).add(new THREE.Vector3(2.1,1.9,2.8).multiplyScalar(Math.max(1,Math.min(1.7,1/camera.aspect))));
+  if(following() && latest){
+   lastYaw=followPose();
+   lastFollow.copy(position);
+   const offset=view==='side'?new THREE.Vector3(-.45,1.25,2.65):new THREE.Vector3(-2.55,1.55,0);
+   offset.applyAxisAngle(upAxis,lastYaw).multiplyScalar(Math.max(1,Math.min(1.7,1/camera.aspect)));
+   camera.position.copy(position).add(offset);
+   controls.target.set(view==='side'?.25:.85,0,0).applyAxisAngle(upAxis,lastYaw).add(position);
+  }else if(view==='overview'){
+   // Keep the sightline on the corridor axis even when both markers are off-center.
+   const scale=Math.max(1,Math.min(2,1.18/camera.aspect));
+   const back=5.6*scale,height=5.5*scale,span=Math.abs(goal.x-start.x);
+   const sign=goal.x>=start.x?1:-1;
+   const pitch=(Math.atan2(height,back)+Math.atan2(height-.8,back+span))/2;
+   camera.position.set(start.x-sign*back,height,center.z);
+   controls.target.set(camera.position.x+sign*height/Math.tan(pitch),0,center.z);
   }else{
-   const offset=view==='top'?new THREE.Vector3(camera.aspect<1?.001:0,1,camera.aspect<1?0:.001):
-    camera.aspect<1?new THREE.Vector3(11,12,2):new THREE.Vector3(3,9,11);
+   const offset=new THREE.Vector3(camera.aspect<1?.001:0,1,camera.aspect<1?0:.001);
    offset.normalize();camera.position.copy(center).add(offset);camera.lookAt(center);camera.updateMatrixWorld();
    const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
    const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));let distance=0;
@@ -91,18 +129,31 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot })
   halo.position.set(sample.robot[0]-origin[0],sample.robot[1]-origin[1],.03);
   direction.set(1,0,0).applyQuaternion(quaternion);direction.z=0;direction.normalize();
   heading.position.copy(halo.position);heading.setDirection(direction);
-  if(active && view==='follow'){
-   episodePosition(sample.robot,origin,position);direction.copy(position).sub(lastFollow);
-   camera.position.add(direction);controls.target.add(direction);lastFollow.copy(position);
+  if(active && following()){
+   const nextYaw=followPose();
+   camera.position.sub(lastFollow).applyAxisAngle(upAxis,nextYaw-lastYaw).add(position);
+   controls.target.sub(lastFollow).applyAxisAngle(upAxis,nextYaw-lastYaw).add(position);
+   lastFollow.copy(position);lastYaw=nextYaw;
   }
  }
  function updateOcclusion(){
   if(!active)return;
   world.updateMatrixWorld(true);
-  sight.copy(robotRoot.position).sub(camera.position);raycaster.far=Math.max(0,sight.length()-.2);
-  raycaster.set(camera.position,sight.normalize());
+  bodyAxis.set(1,0,0).applyQuaternion(robotRoot.quaternion);
+  for(const {offset,ray} of rays){
+   sight.copy(robotRoot.position).addScaledVector(bodyAxis,offset).sub(camera.position);
+   ray.far=Math.max(0,sight.length()-.08);
+   ray.set(camera.position,sight.normalize());
+  }
+  function updateLabel(label,point){
+   label.visible=robotRoot.position.distanceTo(point)>.95;
+   const size=camera.position.distanceTo(point)*.18;
+   label.scale.set(size,size/4,1);
+  }
+  updateLabel(startLabel,start);
+  updateLabel(goalLabel,goal);
   obstacles.forEach((mesh,i)=>{
-   const occluded=raycaster.intersectObject(mesh,false).length>0;
+   const occluded=rays.some(({ray})=>ray.intersectObject(mesh,false).length>0);
    const kind=clip.obstacles[i].kind;
    mesh.material.opacity=occluded?.12:kind==='wall'?.16:kind==='dynamic'?.74:1;
    mesh.material.depthWrite=!occluded&&kind!=='wall';

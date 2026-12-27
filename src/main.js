@@ -7,8 +7,13 @@ import '@fontsource/dm-mono/400.css';
 const path = location.pathname.replace(/\/+$/, '') || '/';
 try {
   if (path === '/admin') {
-    const { renderAdmin } = await import('./blog/admin.js');
-    await renderAdmin();
+    const desk = import.meta.env.VITE_WRITER_ORIGIN;
+    if (import.meta.env.PROD && desk && location.origin !== new URL(desk).origin) {
+      location.replace(new URL('/admin/', desk));
+    } else {
+      const { renderAdmin } = await import('./blog/admin.js');
+      await renderAdmin();
+    }
   } else if (path === '/blog') {
     const { renderBlog } = await import('./blog/public.js');
     await renderBlog();

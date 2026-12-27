@@ -1,8 +1,8 @@
 import 'katex/dist/katex.min.css';
 import { pageShell } from './chrome.js';
-import { listPublished, readPublished } from './posts.js';
+import { listPublished, readPublished, explainError } from './posts.js';
 import { escapeHtml as e, formatDate, renderMarkdown } from './content.js';
-import { explainError } from './supabase.js';
+
 
 export const postUrl = slug => '/blog/?post=' + encodeURIComponent(slug);
 function postRow(post, index) {
@@ -49,7 +49,7 @@ export async function renderBlog() {
   const slug = new URLSearchParams(location.search).get('post');
   if (!slug) {
     document.title = 'Notebook · Mkdm-Ele';
-    app.innerHTML = pageShell(`<section class="journal-page"><div class="journal-heading"><div><p class="eyebrow">NOTES FROM THE WORKBENCH</p><h1>Things I’m<br>figuring out<span class="accent-dot">.</span></h1></div><p>On perception, learning,<br>and getting robots moving.</p></div><div data-post-list></div></section>`);
+    app.innerHTML = pageShell(`<section class="journal-page"><div class="journal-heading"><div><h1>Things I’m<br>figuring out<span class="accent-dot">.</span></h1></div></div><div data-post-list></div></section>`);
     await mountPostList(app.querySelector('[data-post-list]'));
     return;
   }
@@ -67,7 +67,7 @@ export async function renderBlog() {
       <header class="article-heading"><p class="journal-meta">${e(formatDate(post.published_at))} <span>/</span> MKDM-ELE</p>
       <h1>${e(post.title)}</h1>${post.excerpt ? `<p class="article-deck">${e(post.excerpt)}</p>` : ''}</header>
       <div class="markdown-body">${renderMarkdown(post.content)}</div>
-      <footer class="article-end"><span>Thanks for reading.</span><a href="/blog/" class="text-link">Back to the notebook ↗</a></footer></article>`);
+      <footer class="article-end"><a href="/blog/" class="text-link">Back to the notebook ↗</a></footer></article>`);
   } catch (error) {
     app.innerHTML = pageShell(`<section class="journal-page"><h1>The notebook is out of reach.</h1><p role="alert">${e(explainError(error))}</p><a class="soft-button" href="${postUrl(slug)}">Try again</a></section>`);
   }

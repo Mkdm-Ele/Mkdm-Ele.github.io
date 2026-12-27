@@ -29,10 +29,27 @@ export function initRobot() {
  Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: .1, far: 6 });
  key.shadow.bias = -.00015; key.shadow.normalBias = .007; scene.add(key);
  const fill = new THREE.DirectionalLight(0xdde9ff, .6); fill.position.set(-2, 1, -1); scene.add(fill);
- const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: .09 }));
+ const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: .09, depthWrite: false }));
  ground.rotation.x = -Math.PI / 2; ground.position.y = -.001; ground.receiveShadow = true; scene.add(ground);
  const grid = new THREE.GridHelper(1.8, 30, 0xc8d3da, 0xd7dfe4);
  grid.position.y = -.002; grid.material.transparent = true; grid.material.opacity = .3; scene.add(grid);
+
+ // Keep the floor markings in world space so they follow the orbit camera.
+ const dial = new THREE.Group();
+ dial.rotation.y = -1;
+ grid.add(dial);
+ function addArc(radius, width, angle, color, opacity) {
+  const arc = new THREE.Mesh(
+   new THREE.RingGeometry(radius, radius + width, 160, 1, 0, angle),
+   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, toneMapped: false, depthWrite: false })
+  );
+  arc.rotation.x = -Math.PI / 2;
+  dial.add(arc);
+ }
+ addArc(.405, .0025, 2 * Math.PI, 0x8397a6, .5);
+ addArc(.412, .006, Math.PI / 5, 0xff6427, .95);
+ addArc(.44, .0018, 2 * Math.PI, 0x8397a6, .28);
+ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
  const robotRoot = new THREE.Group(); robotRoot.rotation.x = -Math.PI / 2; scene.add(robotRoot);
 
  let robot, ready = false, failed = false, visible = true, mode = 'stand';
@@ -113,7 +130,7 @@ export function initRobot() {
   vopScene?.setVisible(nav); grid.visible = !nav;
   // Preserve recorded angles exactly; the simulator has sub-milliradian limit overshoot.
   GO2_JOINTS.forEach(name => { robot.joints[name].ignoreLimits = nav; });
-  document.querySelector('.console-heading').innerHTML = nav ? '<div><p class="eyebrow">A RECORDED EXPERIMENT</p><h2 id="playground-title">VOP-Nav<span class="accent-dot">.</span></h2></div><span class="model-badge">EPISODE REPLAY</span>' : originalHeading;
+  document.querySelector('.console-heading').innerHTML = nav ? '<div><h2 id="playground-title">VOP-Nav<span class="accent-dot">.</span></h2></div><span class="model-badge">EPISODE REPLAY</span>' : originalHeading;
   poseButtons.forEach(button => {
    const active = button.dataset.pose === mode;
    button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
@@ -136,14 +153,14 @@ export function initRobot() {
    updateRunStatus();updatePlaybackUI();
   } else { staticAngles = poseAngles(mode); status.textContent = 'READY TO EXPLORE'; }
   if (nav) {
-   updateEpisodeFrame();setVopView('follow');perception.show();
+   updateEpisodeFrame();setVopView('overview');perception.show();
   } else if (wasNav) {
    robotRoot.position.set(0,0,0);robotRoot.rotation.set(-Math.PI/2,0,0);applyAngles(currentAngles);reset();
   }
  }
  function setVopView(view) {
   if (!vopScene || mode !== 'vop') return;
-  if(view==='follow'){controls.autoRotate=false;rotateButton.setAttribute('aria-pressed','false');rotateButton.querySelector('span').textContent='Auto-rotate';}
+  if(view==='side'||view==='rear'){controls.autoRotate=false;rotateButton.setAttribute('aria-pressed','false');rotateButton.querySelector('span').textContent='Auto-rotate';}
   vopScene.setView(view);
   document.querySelectorAll('[data-vop-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.vopView===view)));
  }
@@ -345,6 +362,9 @@ export function initRobot() {
     if (mix === 1) transition = null;
    } else currentAngles.set(destination);
    applyAngles(currentAngles);
+  }
+  if (ready && grid.visible && !reducedMotion.matches && !(mode === 'run' && paused)) {
+   dial.rotation.y -= Math.min(elapsed, .1) * (mode === 'run' ? speed : .23);
   }
   controls.update(Math.min(elapsed, .1));
   if(mode==='vop')vopScene.updateOcclusion();

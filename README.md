@@ -1,6 +1,6 @@
 # Mkdm-Ele — personal robotics website
 
-A light, tactile Neumorphism portfolio built with Vite, Three.js, and urdf-loader, with a Supabase-backed Markdown blog.
+A light, tactile Neumorphism portfolio built with Vite, Three.js, and urdf-loader, with a static Markdown blog.
 
 ## Run
 
@@ -13,7 +13,7 @@ npm run dev
 - Blog: http://localhost:5173/blog/
 - Editor: http://localhost:5173/admin/
 
-Copy `.env.example` to `.env.local` and fill in the public Supabase configuration on a new machine. For this workspace, it is already configured. Complete the one-time database setup in [BLOG-SETUP.md](BLOG-SETUP.md).
+Local writing works on loopback without cloud credentials. See [BLOG-SETUP.md](BLOG-SETUP.md) for GitHub and Cloudflare setup.
 
 ## Build
 
@@ -22,7 +22,7 @@ npm run build
 npm run preview
 ```
 
-Deploy `dist/` at the domain root. The build includes physical entry pages for `/blog/` and `/admin/`; articles use `/blog/?post=slug`. Blog content stays in Supabase and does not require a rebuild when updated. Configure the deployment's public environment variables and Supabase redirect URLs as described in the setup guide.
+Deploy `dist/` at the domain root. The build includes physical entry pages for `/blog/` and `/admin/`; articles use `/blog/?post=slug`. Public posts and referenced images ship with the build. The online editor uses a private Markdown repository.
 
 ## Where to edit
 
@@ -37,9 +37,7 @@ Deploy `dist/` at the domain root. The build includes physical entry pages for `
 - `src/blog/editor.js` / `src/blog/editor.css`: the Vditor instant-rendering editor and its appearance.
 - `src/blog/image-tools.js`: visual image insertion, pointer dragging and side-by-side rows.
 - `src/blog/image-resize.js`: proportional corner/edge resizing, keyboard sizing and persistent display widths.
-- `supabase/003-blog-images.sql`: one-time owner-only upload permissions and public image bucket.
-- `supabase/001-blog.sql`: database schema and access rules.
-- `supabase/002-owner.sql`: assign the one owner by Supabase user UUID.
+- `supabase/`: legacy migrations kept for recovery only.
 
 ## Content and behavior
 
@@ -70,7 +68,7 @@ npm run build
 
 Vditor and KaTeX runtime resources are copied from the installed package by `predev` / `prebuild` and served on the website’s own origin. The writing desk does not require a third-party CDN.
 
-The SQL tests use an isolated local PostgreSQL runtime. Browser tests mock Supabase and never mutate the real project; complete a real login and save after database initialization.
+The SQL tests use an isolated local PostgreSQL runtime. Browser tests mock the editor API.
 
 ## Go2 running recording
 
@@ -84,7 +82,7 @@ This is an in-place replay of joint angles. The CSV has no base position, orient
 
 The Go2 console now has Stand, Crouch, Run and VOP-Nav modes. VOP-Nav replays the supplied `episode.json`: 478 frames at approximately 50 Hz, lasting 9.54 seconds. The robot follows its recorded base position, quaternion and 12 named joint angles. Eight moving obstacles, six static obstacles and two walls share the same recorded world frame. Start/goal markers and the recorded/travelled path are projected onto the floor.
 
-Controls: pause/resume, seek, playback speed, replay at the final frame, Overview / Follow Go2 / Top view, orbit/pan/zoom, reset, fullscreen, and trajectory visibility. Navigation stops at the final recorded frame instead of inventing a loop between the goal and the start. The displayed success status comes from the recording. This is an episode replay, not browser-side policy inference or a new simulation.
+Controls: pause/resume, seek, playback speed, replay at the final frame, Overview (default, looking from start toward goal) / Side follow / Rear follow / Top view, orbit/pan/zoom, reset, fullscreen, and trajectory visibility. Navigation stops at the final recorded frame instead of inventing a loop between the goal and the start. The displayed success status comes from the recording. This is an episode replay, not browser-side policy inference or a new simulation.
 
 Open **Velocity perception** to compare the recorded VOP prediction (orange) and geometric oracle (dashed gray). The chart is in the robot body-yaw velocity frame, measured in m/s; forward is up and left is left. The dark dot shows recorded body velocity. These arrays use the preceding recorded frame during interpolation, and the chart identifies that frame explicitly.
 

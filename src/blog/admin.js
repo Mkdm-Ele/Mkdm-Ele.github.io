@@ -1,6 +1,6 @@
 import { pageShell } from './chrome.js';
-import { requireClient, explainError } from './supabase.js';
-import { listAllPosts, readPost, savePost, deletePost } from './posts.js';
+
+import { writer, explainError, listAllPosts, readPost, savePost, deletePost } from './posts.js';
 import { escapeHtml as e, formatDate, slugFromTitle, validatePost } from './content.js';
 
 let writerEditor = null;
@@ -11,7 +11,7 @@ let busy = false;
 let current = null;
 let listOffset = 0;
 let authGeneration = 0;
-let renderedUser = null;
+let local=false;
 const app = document.querySelector('#app');
 const $ = selector => app.querySelector(selector);
 
@@ -37,14 +37,13 @@ function canLeave() {
 }
 async function signOut() {
   if (!canLeave()) return;
-  const { error } = await requireClient().auth.signOut({ scope: 'local' });
-  if (error) {
+  try { await writer('logout','POST'); } catch (error) {
     const node = $('#gate-error') || $('#editor-status');
     if (node) node.textContent = explainError(error);
     return;
   }
   dirty = false;
-  renderedUser = null;
+
   await showAuth();
 }
 function bindSignOut() { $('#sign-out')?.addEventListener('click', signOut); }
@@ -53,41 +52,28 @@ async function showAuth() {
   const generation = ++authGeneration;
   gate('<p role="status">正在检查登录与写作权限…</p>');
   try {
-    const client = requireClient();
-    const { data: { user }, error } = await client.auth.getUser();
+    const user = await writer('session');
     if (generation !== authGeneration) return;
-    if (error && error.name !== 'AuthSessionMissingError') throw error;
-    renderedUser = user?.id ?? null;
-    if (!user) {
+    local = !!user?.local;
+    if (!user?.id) {
       const url = new URL(location.href);
       const hash = new URLSearchParams(url.hash.slice(1));
       const oauthError = url.searchParams.get('error_description') || hash.get('error_description');
       if (url.searchParams.has('error') || hash.has('error')) history.replaceState(null, '', '/admin/');
       gate(`<p>用 GitHub 登录，继续记录你的想法。</p><p class="writer-fine">仅网站管理员可以写作和发布。</p><button class="soft-button primary-button" id="github-login">Continue with GitHub ↗</button><p id="gate-error" role="alert">${e(oauthError || '')}</p>`);
       $('#github-login').addEventListener('click', async () => {
-        $('#github-login').disabled = true;
-        try {
-          const { error: loginError } = await client.auth.signInWithOAuth({
-            provider: 'github', options: { redirectTo: location.origin + '/admin' },
-          });
-          if (loginError) throw loginError;
-        } catch (loginError) {
-          $('#gate-error').textContent = explainError(loginError);
-          $('#github-login').disabled = false;
-        }
+        location.assign('/api/login');
       });
       return;
     }
-    const { data: isAdmin, error: permissionError } = await client.rpc('is_blog_admin');
-    if (generation !== authGeneration) return;
-    if (permissionError) throw permissionError;
-    if (!isAdmin) {
-      gate(`<p>你已登录，但当前账号还没有写作权限。</p><p class="writer-fine">如果你是网站所有者，请在 Supabase 配置管理员后重新检查。</p><label class="uid-label" for="user-uid">当前账号的 User UID</label><input id="user-uid" readonly value="${e(user.id)}"><div class="gate-actions"><button class="soft-button" id="check-permission">重新检查权限</button><button class="text-button" id="sign-out">退出登录</button></div><p id="gate-error" role="alert"></p>`);
+    if (!user.admin) {
+      gate(`<p>你已登录，但当前账号还没有写作权限。</p><p class="writer-fine">如果你是网站所有者，请在 Worker 配置 GitHub 管理员 ID 后重新检查。</p><label class="uid-label" for="user-uid">当前 GitHub 用户 ID</label><input id="user-uid" readonly value="${e(user.id)}"><div class="gate-actions"><button class="soft-button" id="check-permission">重新检查权限</button><button class="text-button" id="sign-out">退出登录</button></div><p id="gate-error" role="alert"></p>`);
       $('#check-permission').addEventListener('click', showAuth);
       bindSignOut();
       return;
     }
     await renderDesk();
+    if (local) { $('#sign-out').hidden=true; $('.writer-heading .eyebrow').textContent='本地工作区 · 保存和发布仅影响本机'; }
     await refreshList();
   } catch (error) {
     if (generation !== authGeneration) return;
@@ -121,7 +107,7 @@ async function renderDesk() {
   $('#post-form').addEventListener('submit', event => { event.preventDefault(); persist(current?.status || 'draft'); });
   $('#publish-post').addEventListener('click', () => persist('published'));
   $('#unpublish-post').addEventListener('click', () => {
-    if (window.confirm('转为草稿后，访客将无法阅读这篇文章。继续吗？')) persist('draft');
+    if (window.confirm('转为草稿并完成部署后，公开页面将下架这篇文章。继续吗？')) persist('draft');
   });
   $('#delete-post').addEventListener('click', removeCurrent);
   $('#post-form').addEventListener('input', event => {
@@ -225,41 +211,30 @@ async function persist(postStatus) {
   setBusy(true);
   status('正在保存…');
   try {
+    const withdrawing = current?.status==='published' && postStatus==='draft';
     const saved = await savePost(post, current);
     fillEditor(saved, { preserveEditor: true });
     await refreshList();
-    status(postStatus === 'published' ? '已发布。读者现在可以阅读这篇文章。' : '草稿已保存，仅你可见。');
+    status(saved.deployError ? '原稿已保存，部署未触发，请在 GitHub Actions 手动部署。' :
+      postStatus === 'published' ? (local?'已在本地发布。':'已保存到 GitHub，静态网站构建完成后生效。') :
+      withdrawing && !local ? '已转为草稿，公开页面将在构建完成后下架。' : '草稿已保存，仅你可见。',saved.deployError);
   } catch (error) { status(explainError(error), true); }
   finally { setBusy(false); }
 }
 async function removeCurrent() {
-  if (busy || !current || !window.confirm('永久删除「' + current.title + '」？此操作无法撤销。')) return;
+  if (busy || !current || !window.confirm('删除当前版本「' + current.title + '」？Git 历史中的版本会保留。')) return;
   setBusy(true);
   try {
-    await deletePost(current);
+    const removed = await deletePost(current);
     fillEditor(null);
     await refreshList();
-    status('文章已删除。');
+    status(removed.deployError?'原稿已删除，请在 GitHub Actions 手动部署。':'文章已删除。',removed.deployError);
   } catch (error) { status(explainError(error), true); }
   finally { setBusy(false); }
 }
 
 export async function renderAdmin() {
   document.title = 'Writer’s desk · Mkdm-Ele';
-  // Auth callbacks must stay synchronous; schedule further Supabase calls outside the callback.
-  if (requireClient()) {
-    requireClient().auth.onAuthStateChange(event => {
-      if (event === 'SIGNED_OUT' && renderedUser) {
-        setTimeout(() => {
-          renderedUser = null;
-          if (dirty && $('#post-form')) {
-            status('登录已失效。请先复制未保存的正文，再刷新页面重新登录。', true);
-            app.querySelectorAll('[data-mutation]').forEach(button => button.disabled = true);
-          } else showAuth();
-        }, 0);
-      }
-    });
-  }
   window.addEventListener('keydown', event => {
     if (!$('#post-form') || event.isComposing) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

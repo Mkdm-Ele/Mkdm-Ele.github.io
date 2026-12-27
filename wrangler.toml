@@ -1,0 +1,12 @@
+name = "mkdm-ele-writer"
+main = "worker/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+SITE_ORIGIN = "https://mkdm-ele.github.io"
+SITE_REPO = "Mkdm-Ele/Mkdm-Ele.github.io"
+CONTENT_REPO = "Mkdm-Ele/Mkdm-Ele-blog"
+
+OWNER_ID = "174559796"

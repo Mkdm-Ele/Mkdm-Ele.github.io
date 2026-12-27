@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build && node scripts/build-pages.mjs",
     "preview": "vite preview --host 0.0.0.0",
+    "blog:import": "node scripts/import-blog.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "playwright test",
     "predev": "node scripts/prepare-editor.mjs",
@@ -15,7 +16,6 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource/dm-mono": "^5.3.0",
-    "@supabase/supabase-js": "^2.116.0",
     "dompurify": "^3.4.15",
     "katex": "^0.18.7",
     "lucide": "^0.468.0",

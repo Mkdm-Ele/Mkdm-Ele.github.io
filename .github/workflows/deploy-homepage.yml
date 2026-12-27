@@ -17,6 +17,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      HAS_BLOG_SOURCE: ${{ secrets.BLOG_READ_TOKEN != '' }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -34,16 +36,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check out private Markdown sources
+        if: env.HAS_BLOG_SOURCE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Mkdm-Ele/Mkdm-Ele-blog
+          ref: main
+          path: .blog-source
+          token: ${{ secrets.BLOG_READ_TOKEN }}
+          persist-credentials: false
+
       - name: Build website
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
-            echo "::error::Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY under repository Settings > Secrets and variables > Actions > Variables."
-            exit 1
-          fi
-          npm run build
+          BLOG_CONTENT_DIR: .blog-source
+          VITE_WRITER_ORIGIN: ${{ vars.VITE_WRITER_ORIGIN }}
+        run: npm run build
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6

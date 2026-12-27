@@ -11,3 +11,7 @@ public/vendor/vditor/
 .openai/
 
 artifacts/
+
+.blog-source/
+.wrangler/
+.dev.vars*

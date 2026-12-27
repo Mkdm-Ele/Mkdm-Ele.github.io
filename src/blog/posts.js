@@ -1,40 +1,31 @@
-import { requireClient } from './supabase.js';
-
-const summaryFields = 'id,slug,title,excerpt,status,created_at,updated_at,published_at';
-function unwrap({ data, error }) {
-  if (error) throw error;
-  return data;
+export function explainError(error) {
+  return error?.message==='Failed to fetch'?'连接失败，请检查网络后重试。':error?.message || '操作未完成。';
 }
-export async function listPublished(limit = 12, offset = 0) {
-  return unwrap(await requireClient().from('blog_posts').select(summaryFields)
-    .eq('status', 'published').order('published_at', { ascending: false })
-    .order('id', { ascending: false }).range(offset, offset + limit - 1));
+async function json(url, options) {
+  const response=await fetch(url,options);
+  if (response.status===404 && !options && url.startsWith('/blog/posts/')) return null;
+  if (!response.headers.get('content-type')?.includes('application/json')) throw Error(options?'在线编辑器尚未配置，请检查写作服务地址。':'文章文件无法加载，请刷新后重试。');
+  const result=await response.json();
+  if (!response.ok) throw Error(response.status===403?'没有写作权限或登录已失效，请先复制未保存的正文再重新登录。':result?.message||'请求失败');
+  return result;
 }
-export async function readPublished(slug) {
-  return unwrap(await requireClient().from('blog_posts').select('*')
-    .eq('slug', slug).eq('status', 'published').maybeSingle());
+export async function listPublished(limit=12,offset=0){
+  const posts=await json('/blog/posts.json');
+  return posts.slice(offset,offset+limit);
 }
-export async function listAllPosts(limit = 30, offset = 0) {
-  return unwrap(await requireClient().from('blog_posts').select(summaryFields)
-    .order('updated_at', { ascending: false }).order('id', { ascending: false })
-    .range(offset, offset + limit - 1));
+export async function readPublished(slug){
+  if(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug))return null;
+  return json('/blog/posts/'+slug+'.json');
 }
-export async function readPost(id) {
-  return unwrap(await requireClient().from('blog_posts').select('*').eq('id', id).single());
+export function writer(path, method='GET', body) {
+  return json('/api/'+path,{method,headers:{'X-Writer':'1'},body,cache:'no-store'});
 }
-export async function savePost(post, previous) {
-  const fields = { title: post.title.trim(), slug: post.slug, excerpt: post.excerpt.trim(),
-    content: post.content, status: post.status };
-  const query = previous?.id
-    ? requireClient().from('blog_posts').update(fields).eq('id', previous.id)
-      .eq('updated_at', previous.updated_at)
-    : requireClient().from('blog_posts').insert(fields);
-  const saved = unwrap(await query.select().maybeSingle());
-  if (!saved) throw new Error('文章已在其他窗口更新，或权限已改变。请复制当前正文，再重新打开文章。');
-  return saved;
-}
-export async function deletePost(post) {
-  const removed = unwrap(await requireClient().from('blog_posts').delete().eq('id', post.id)
-    .eq('updated_at', post.updated_at).select('id'));
-  if (!removed?.length) throw new Error('删除未完成：文章可能已被更新，请刷新后重试。');
+const endpoint='blog_posts';
+const revision=post=>'?'+new URLSearchParams({id:post.id,version:post.updated_at});
+export const listAllPosts=(_limit,offset=0)=>writer(endpoint+'?offset='+offset);
+export const readPost=id=>writer(endpoint+'?id='+encodeURIComponent(id));
+export const deletePost=post=>writer(endpoint+revision(post),'DELETE');
+export function savePost(post,previous) {
+  const data={...post,title:post.title.trim(),slug:post.slug.trim(),excerpt:post.excerpt.trim()};
+  return writer(endpoint+(previous?revision(previous):''),previous?'PATCH':'POST',JSON.stringify(data));
 }
