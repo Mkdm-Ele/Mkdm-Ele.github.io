@@ -1,5 +1,23 @@
 import { test, expect } from '@playwright/test';
 
+test('profile stays fixed through project expansion and footer scrolling',async ({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  await page.locator('#lingbot .expand-project').click();
+  await page.evaluate(()=>document.fonts.ready);
+  for(const [width,height] of [[1440,900],[1280,720],[980,540]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const profile=page.locator('.intro');
+    const start=await profile.boundingBox();
+    expect(start.y+start.height).toBeLessThanOrEqual(height);
+    await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+    await expect(page.locator('.site-footer')).toBeInViewport();
+    expect(await profile.boundingBox()).toEqual(start);
+    expect((await page.locator('.site-footer').boundingBox()).x).toBeGreaterThan(start.x+start.width);
+  }
+});
+
 test('research scan restarts on downward, upward and repeated visits',async ({page})=>{
   await page.goto('/');
   await page.locator('.expand-project').first().click();
