@@ -8,6 +8,7 @@ export function mountPortfolio(){
   const projects = [
     {
       title:'VOP-Nav',
+      website:'https://sawyer-wu.github.io/Vop-Nav/',
       subtitle:'Learning Agile Navigation in Crowded Environments for Quadruped Robots',
       body:'VOP-Nav maps depth images and LiDAR scans directly to joint commands. Using velocity obstacle theory, we trained VOP-Net to estimate safe velocities from five consecutive scans without tracking individual pedestrians. These estimates shape the training reward and guide the policy at inference. We deployed the policy on a Unitree Go2 without further training.',
       tags:['Crowded Navigation','Velocity obstacles','Deep Reinforcement Learning','End-to-end navigation','Quadruped robots']
@@ -84,6 +85,12 @@ export function mountPortfolio(){
       <p>${project.body}</p><ul>${project.tags.map(tag=>'<li>'+tag+'</li>').join('')}</ul>`);
     card.querySelector('.research-heading').append(summary);
     group.append(button,card.querySelector('.paper-link'));
+    if(project.website){
+      const website=group.querySelector('.paper-link').cloneNode(true);
+      website.href=project.website;
+      website.firstChild.nodeValue='Project page ';
+      group.append(website);
+    }
     card.querySelector('.research-heading').append(group);
     const detail=doc.createElement('div');
     detail.className='project-details';

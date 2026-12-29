@@ -66,6 +66,27 @@
 }
 .section-label { font-size: 12px; color: var(--ink); gap: 18px; }
 .section-label::after { content: ""; height: 1px; flex: 1; background: #d4dee6; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Two matching glints a full rule-width apart keep the loop seamless. */
+  .portfolio .section-label::after {
+    height: 5px;
+    background:
+      radial-gradient(ellipse 2px 1.6px at 25% 50%, #819baa, transparent),
+      radial-gradient(ellipse 2px 1.6px at 75% 50%, #819baa, transparent),
+      linear-gradient(90deg, transparent 17%, #a1b5c3 24%, #91a9b9 25%, #fff 26%, transparent 30%,
+        transparent 67%, #a1b5c3 74%, #91a9b9 75%, #fff 76%, transparent 80%),
+      linear-gradient(#d4dee6,#d4dee6);
+    background-size: 200% 100%, 200% 100%, 200% 1px, 200% 1px;
+    background-repeat: no-repeat;
+    animation: section-glint 11s linear -8s infinite;
+  }
+  .portfolio .research > .section-label::after { animation-duration: 15s; animation-delay: -3s; }
+  .portfolio .home-journal > .section-label::after { animation-duration: 13s; animation-delay: -10s; }
+  @keyframes section-glint {
+    from { background-position: 100% 50%; }
+    to { background-position: 0% 50%; }
+  }
+}
 .section-number, .research-year { color: var(--accent-ink); }
 .robot-console, .research-card {
   box-shadow: var(--raised);

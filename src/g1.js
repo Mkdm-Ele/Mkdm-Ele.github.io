@@ -65,5 +65,14 @@ export async function loadG1(){
   parent.quaternion.copy(zUp).multiply(a.slerp(b,mix));
   articulate(q,next,mix,7);
  }
- return {root,clips,pose,articulate,names:data.names};
+ // Wrist and finger links are fixed in the recorded 21-DOF model. Open
+ // them only for the idle gesture and restore their exact bind rotations.
+ const hand=nodes.filter(node=>/right_(wrist_roll|hand_(index|middle)_[01])_link/.test(node.name))
+  .map(node=>({node,rest:node.quaternion.clone(),open:node.name.includes('wrist')
+   ?new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.18)
+   :new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),.08)}));
+ function openHand(amount){
+  for(const {node,rest,open} of hand)node.quaternion.copy(rest).slerp(open,amount);
+ }
+ return {root,clips,pose,articulate,openHand,names:data.names,stand:data.stand.slice(7)};
 }

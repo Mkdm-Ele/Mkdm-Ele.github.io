@@ -3,7 +3,7 @@ import './home.css';
 import { mountPortfolio } from './portfolio.js';
 import { mountHomeMotion } from './home-motion.js';
 import { mountHomeBlog } from './blog/public.js';
-import { createIcons, ArrowUpRight, Github, RotateCcw, Maximize2, Minimize2, Rotate3d, ZoomIn, ZoomOut, X, Play } from 'lucide';
+import { createIcons, ArrowUpRight, Github, RotateCcw, Maximize2, Minimize2, Rotate3d, ZoomIn, ZoomOut, X, Layers, Play } from 'lucide';
 
 import { lingbotCard, mountLingbot } from './lingbot.js';
 
@@ -62,7 +62,7 @@ document.querySelector('#app').innerHTML = `
             <button class="run-pause" id="pause-run" aria-label="Pause running">Pause</button>
             <div class="run-timeline"><label for="run-progress">Recorded motion</label><input id="run-progress" type="range" min="0" max="10" step="0.02" value="0" aria-label="Running playback position"></div>
             <span class="run-time" id="run-time">0.0 / 10.0 s</span>
-            <label class="run-speed"><span>Speed</span><select id="run-speed" aria-label="Running playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+            <div class="run-options"><button id="motion-echo" aria-pressed="false" aria-label="Motion echo" title="Motion echo">${icon('layers')}<span>Echo</span></button><label class="run-speed"><span>Speed</span><select id="run-speed" aria-label="Running playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label></div>
           </div>
           <details class="vop-perception" id="vop-perception" hidden>
             <summary>Velocity perception <span>Predicted / geometric reference</span></summary>
@@ -76,7 +76,7 @@ document.querySelector('#app').innerHTML = `
       <section id="blog" class="home-journal" aria-labelledby="journal-title"><div class="section-label"><span><span class="section-number">03</span> BLOG</span></div><div class="journal-heading"><h2 id="journal-title">Latest notes<span class="accent-dot">.</span></h2><a class="text-link" href="/blog/">All notes ↗</a></div><div data-post-list></div></section>
     </main><footer class="site-footer"><span>Mkdm-Ele</span><a href="https://github.com/Mkdm-Ele" target="_blank" rel="noopener noreferrer">${icon('github')} GitHub ${icon('arrow-up-right')}</a><a href="/admin/">Writer’s desk ↗</a><span class="footer-location">Shanghai, China</span></footer>
   </div><dialog id="figure-dialog" aria-label="Research figure viewer"><div class="dialog-top"><span id="dialog-caption"></span><button id="close-dialog" class="round-button" aria-label="Close image">${icon('x')}</button></div><img id="dialog-image" alt=""><div class="dialog-nav"><button id="previous-figure">← Previous</button><span id="dialog-count"></span><button id="next-figure">Next →</button></div></dialog>`;
-const icons={ArrowUpRight,Github,RotateCcw,Maximize2,Minimize2,Rotate3d,ZoomIn,ZoomOut,X,Play};
+const icons={ArrowUpRight,Github,RotateCcw,Maximize2,Minimize2,Rotate3d,ZoomIn,ZoomOut,X,Layers,Play};
 export const refreshIcons=()=>createIcons({icons,attrs:{'stroke-width':1.65}});
 refreshIcons();
 let selected=0;

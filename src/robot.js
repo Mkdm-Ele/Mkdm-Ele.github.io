@@ -1,3 +1,8 @@
+import {createTurntable} from './turntable.js';
+import {createMotionEcho} from './motion-echo.js';
+import {greetGo2,greetG1,greetingDuration} from './greetings.js';
+import {createFootsteps} from './footsteps.js';
+import {createBlueprint} from './blueprint.js';
 import { loadG1 } from './g1.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -33,28 +38,17 @@ export function initRobot() {
  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: .09, depthWrite: false }));
  ground.rotation.x = -Math.PI / 2; ground.position.y = -.001; ground.receiveShadow = true; scene.add(ground);
  const grid = new THREE.GridHelper(1.8, 30, 0xc8d3da, 0xd7dfe4);
- grid.position.y = -.002; grid.material.transparent = true; grid.material.opacity = .3; scene.add(grid);
+ grid.position.y = -.002; grid.material.transparent = true; grid.material.opacity = .22; scene.add(grid);
 
- // Keep the floor markings in world space so they follow the orbit camera.
- const dial = new THREE.Group();
- dial.rotation.y = -1;
- grid.add(dial);
- function addArc(radius, width, angle, color, opacity) {
-  const arc = new THREE.Mesh(
-   new THREE.RingGeometry(radius, radius + width, 160, 1, 0, angle),
-   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, toneMapped: false, depthWrite: false })
-  );
-  arc.rotation.x = -Math.PI / 2;
-  dial.add(arc);
- }
- addArc(.405, .0025, 2 * Math.PI, 0x8397a6, .5);
- addArc(.412, .006, Math.PI / 5, 0xff6427, .95);
- addArc(.44, .0018, 2 * Math.PI, 0x8397a6, .28);
+ const updateTurntable=createTurntable(grid,key,fill,ground);
  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
  const robotRoot = new THREE.Group(); robotRoot.rotation.x = -Math.PI / 2; scene.add(robotRoot);
 
  let robot, ready = false, switching = false, visible = true, mode = 'stand';
  let runClip, runPromise, modeRequest = 0, playbackTime = 0, paused = false, speed = 1;
+ let redraw=true;
+ const invalidate=()=>{redraw=true;};
+ controls.addEventListener('change',invalidate);
  let transition = null, lastFrameTime, viewFit = 1;
  let vopClip, vopScene, vopSample, perception;
  let humanoid=false, g1;
@@ -67,6 +61,33 @@ export function initRobot() {
  let staticAngles = poseAngles('stand');
  const footPosition = new THREE.Vector3();
  let feet = [];
+ const footsteps=createFootsteps(scene);
+ const echo=createMotionEcho(scene,robotRoot,applyAngles);
+ const echoButton=document.querySelector('#motion-echo');
+ let echoEnabled=new URLSearchParams(location.search).get('echo')==='1'||!reducedMotion.matches;
+ echoButton.setAttribute('aria-pressed',String(echoEnabled));
+ echoButton.addEventListener('click',()=>{
+  invalidate();
+  echoEnabled=!echoEnabled;
+  echoButton.setAttribute('aria-pressed',String(echoEnabled));
+  if(!echoEnabled)echo.clear();
+ });
+ const greetingAngles=new Float64Array(21);
+ let idleTime=0,greetingAt=4;
+ function idleGesture(elapsed){
+  if(reducedMotion.matches && idleTime<greetingAt)return;
+  idleTime+=Math.min(.1,elapsed);
+  if(idleTime<greetingAt)return;
+  const t=reducedMotion.matches?greetingDuration:Math.min(greetingDuration,idleTime-greetingAt);
+  if(humanoid){
+   g1.openHand(greetG1(t,g1.stand,greetingAngles));
+   g1.articulate(greetingAngles);
+  }else{
+   greetGo2(t,robotRoot,currentAngles);
+   applyAngles(currentAngles);
+  }
+  if(t===greetingDuration){idleTime=0;greetingAt=14+Math.random()*9;}
+ }
  const loading = document.querySelector('#viewer-loading');
  const label = document.querySelector('#loading-label');
  const status = document.querySelector('#model-status');
@@ -108,6 +129,7 @@ export function initRobot() {
   progress.setAttribute('aria-valuetext', time.toFixed(digits) + ' of ' + clip.duration.toFixed(digits) + ' seconds');
  }
  function updateRunStatus() {
+  consoleEl.classList.toggle('playback-paused',paused);
   const nav = mode === 'vop', ended = nav && playbackTime >= vopClip.duration;
   distanceLabel.textContent=ended && vopClip.success?'Reached':'To goal ';
   pauseButton.textContent = ended ? 'Replay' : paused ? 'Resume' : 'Pause';
@@ -132,11 +154,19 @@ export function initRobot() {
   updatePlaybackUI();
  }
  function setMode(next) {
+  echo.clear();
+  g1?.openHand(0);
+  idleTime=0;
+  greetingAt=4;
+  if(mode==='stand'&&!humanoid){
+   robotRoot.position.x=robotRoot.position.z=0;
+  }
   const wasNav = mode === 'vop';
   mode = next;
   const nav = mode === 'vop', playing = nav || mode === 'run' || mode==='walk';
   transition = nav || humanoid ? null : { from: currentAngles.slice(), elapsed: 0 };
   runControls.hidden = !playing;
+  consoleEl.classList.remove('playback-paused');
   vopViewbar.hidden = vopReadout.hidden = !nav;
   vopPerception.hidden = !nav || humanoid;
   consoleEl.classList.toggle('vop-mode', nav);
@@ -146,18 +176,21 @@ export function initRobot() {
   document.querySelector('.console-heading').innerHTML = nav ? '<div><h2 id="playground-title">VOP-Nav<span class="accent-dot">.</span></h2></div><span class="model-badge">EPISODE REPLAY</span>' : humanoid?originalHeading.replace('Go2','G1'):originalHeading;
   poseButtons.forEach(button => {
    const active = button.dataset.pose === mode;
+   if(button.dataset.pose==='stand')button.title=active&&!reducedMotion.matches?'Wave hello':'';
    button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
   });
   if (nav || wasNav) {
    controls.autoRotate = false; rotateButton.setAttribute('aria-pressed','false');rotateButton.querySelector('span').textContent='Auto-rotate';
    controls.minDistance = nav ? 1.5 : .65; controls.maxDistance = nav ? 60 : humanoid?7:3.5;
    camera.fov = nav ? 40 : 31; camera.far = nav ? 120 : 30; camera.updateProjectionMatrix();
-   key.position.set(...(nav ? [7,9,3] : [1,2.5,1.5]));
+   updateTurntable(0,nav,reducedMotion.matches);
    key.shadow.intensity=nav ? .36 : 1;
    const extent = nav ? 9 : 1.6;
    Object.assign(key.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,far:nav?30:6});key.shadow.camera.updateProjectionMatrix();
   }
   if (playing) {
+   const nodes=humanoid?['left','right'].map(side=>g1.root.getObjectByName(side+'_ankle_roll_link')):feet;
+   footsteps.configure(nodes,humanoid,nav,humanoid&&!nav?activeMotion():null);
    playbackTime = 0; paused = false;
    progress.max = String(Number((nav ? vopClip : activeMotion()).duration.toFixed(6)));
    const playback=(nav?'VOP-Nav':mode==='walk'?'Walking':'Running')+' playback';
@@ -166,7 +199,7 @@ export function initRobot() {
    speedSelect.setAttribute('aria-label',playback+' speed');
    timelineLabel.textContent=nav?'Recorded navigation · '+Math.round(1/vopClip.dt)+' Hz':humanoid?'G1 · MuJoCo · 50 Hz':'Recorded motion';
    updateRunStatus();updatePlaybackUI();
-  } else { if(!humanoid)staticAngles = poseAngles(mode); status.textContent = 'READY TO EXPLORE'; }
+  } else { footsteps.clear(); if(!humanoid)staticAngles = poseAngles(mode); status.textContent = 'READY TO EXPLORE'; }
   if (nav) {
    updateEpisodeFrame();setVopView('overview');perception?.show();
   } else if(humanoid){
@@ -240,6 +273,10 @@ export function initRobot() {
  }
  poseButtons.forEach(button=>button.addEventListener('click',async()=>{
   const next=button.dataset.pose,request=++modeRequest;
+  if(next==='stand'&&mode==='stand'&&!reducedMotion.matches){
+   if(idleTime<greetingAt)idleTime=greetingAt;
+   return;
+  }
   if(next!=='vop'&&(humanoid||next!=='run')){setMode(next);return;}
   if(mode===next)return;
   const name=next==='vop'?'VOP-Nav':'Run';
@@ -254,9 +291,16 @@ export function initRobot() {
    console.warn('Robot motion:',error.message);
   } finally {button.disabled=switching||!(humanoid||ready);button.textContent=name;}
  }));
+ const blueprint=createBlueprint(renderer,scene,camera,robotRoot);
+ controls.addEventListener('start',blueprint.stop);
+ reducedMotion.addEventListener('change',blueprint.stop);
+ consoleEl.addEventListener('click',blueprint.stop,true);
+ viewport.addEventListener('keydown',blueprint.stop);
  async function selectModel(button){
   const next=button.dataset.model==='g1';
   if(switching||(next===humanoid&&(next?g1:ready)))return;
+  blueprint.stop();
+  const changing=!!(humanoid?g1:ready);
   switching=true;
   ++modeRequest;
   poseButtons.forEach(b=>b.disabled=true);
@@ -265,14 +309,25 @@ export function initRobot() {
    if(next&&!g1){
     button.textContent='…';
     g1=await loadG1();
+    g1.root.visible=false;
     robotRoot.add(g1.root);
    }
    if(!next&&!ready){
     button.textContent='…';
     robot=await loadGo2();
+    robot.visible=false;
     robotRoot.add(robot);
     feet=['FL','FR','RL','RR'].map(leg=>robot.links[leg+'_foot']);
     ready=true;
+   }
+   let animate=changing&&!reducedMotion.matches&&visible&&!document.hidden;
+   if(animate){
+    if(mode==='vop'){
+     setMode('stand');
+     resizeViewer();
+    }
+    try{blueprint.captureOld();}
+    catch(error){blueprint.stop();animate=false;console.warn('Blueprint unavailable',error);}
    }
    if(!next){
     robotRoot.position.set(0,0,0);
@@ -285,8 +340,8 @@ export function initRobot() {
    if(g1)g1.root.visible=next;
    gaitButton.dataset.pose=next?'walk':'crouch';
    gaitButton.textContent=next?'Walk':'Crouch';
-   target.y=next?.69:.19;
-   if(next)defaultPosition.set(2.58,1.18,1.6);
+   target.y=next ? .61 : .19;
+   if(next)defaultPosition.set(2.80,1.15,1.74);
    else defaultPosition.set(1.03,.68,1.18);
    grid.scale.setScalar(next?1.55:1);
    controls.maxDistance=next?7:3.5;
@@ -297,6 +352,10 @@ export function initRobot() {
    label.hidden=true;
    setMode('stand');
    reset();
+   if(animate){
+    try{blueprint.start(button.dataset.model,next?g1.names.length:GO2_JOINTS.length);}
+    catch(error){blueprint.stop();console.warn('Blueprint unavailable',error);}
+   }
   }catch(error){
    status.textContent=(next?'G1':'GO2')+' UNAVAILABLE · CLICK TO RETRY';
    console.warn(error);
@@ -309,12 +368,15 @@ export function initRobot() {
  }
  modelButtons.forEach(button=>button.addEventListener('click',()=>selectModel(button)));
  pauseButton.addEventListener('click', () => {
+  invalidate();
   if(mode==='vop' && playbackTime>=vopClip.duration){playbackTime=0;paused=false;updateEpisodeFrame();}
   else paused=!paused;
   updateRunStatus();
  });
  speedSelect.addEventListener('change', () => { speed = Number(speedSelect.value); });
  progress.addEventListener('input', () => {
+  invalidate();
+  footsteps.clear();
   if(mode==='vop' && vopClip){
    playbackTime=Math.min(Number(progress.value),vopClip.duration);
    if(playbackTime>=vopClip.duration)paused=true;
@@ -336,7 +398,7 @@ export function initRobot() {
   if(!ready||humanoid||detailRequested)return;
   if(!document.fullscreenElement&&(mode==='vop'||controls.getDistance()>=1.45*viewFit))return;
   detailRequested=true;
-  upgradeGo2(robot).catch(error=>console.warn('Keeping Go2 preview',error));
+  upgradeGo2(robot).then(invalidate).catch(error=>console.warn('Keeping Go2 preview',error));
  }
  controls.addEventListener('change',checkDetail);
  document.addEventListener('fullscreenchange',checkDetail);
@@ -355,7 +417,7 @@ export function initRobot() {
  selectModel(modelButtons.find(b=>b.dataset.model===initialModel)).then(()=>{
    checkDetail();
    const motion=initialSelection.get('motion');
-   if(humanoid&&['run','walk','vop'].includes(motion))document.querySelector('[data-pose="'+motion+'"]').click();
+   if(motion==='run'||motion==='vop'||(humanoid&&motion==='walk'))document.querySelector('[data-pose="'+motion+'"]').click();
   });
  rotateButton.addEventListener('click', () => {
   controls.autoRotate = !controls.autoRotate;
@@ -388,19 +450,23 @@ export function initRobot() {
    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical)); controls.update();
   }
  });
- new ResizeObserver(() => {
+ function resizeViewer(){
+  invalidate();
   const width = viewport.clientWidth, height = viewport.clientHeight;
   if (!width || !height) return;
   const aspect = width / height;
   const nextFit = Math.max(1, Math.min(1.65, 1.25 / aspect));
   if(mode!=='vop')camera.position.sub(controls.target).multiplyScalar(nextFit / viewFit).add(controls.target);
   viewFit = nextFit;
+  if(camera.aspect!==aspect)blueprint.stop();
   renderer.setSize(width, height); camera.aspect = aspect; camera.updateProjectionMatrix();
   if(mode==='vop')vopScene.fit();
   controls.update();
- }).observe(viewport);
+ }
+ new ResizeObserver(resizeViewer).observe(viewport);
  new IntersectionObserver(entries => {
   visible = entries[0].isIntersecting; lastFrameTime = undefined;
+  if(!visible)blueprint.stop();
  }, { rootMargin: '100px' }).observe(consoleEl);
  document.addEventListener('visibilitychange', () => { lastFrameTime = undefined; });
 
@@ -408,6 +474,12 @@ export function initRobot() {
   const elapsed = lastFrameTime === undefined ? 0 : Math.max(0, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
   if (!visible || document.hidden) return;
+  if(blueprint.render(now))return;
+  // Keep the last composited frame while paused, unless input or damping
+  // changes the view. Navigation still updates its wall occlusion.
+  const frozen=paused&&(mode==='walk'||mode==='run');
+  controls.update(Math.min(elapsed,.1));
+  if(frozen&&!redraw)return;
   if((ready||humanoid) && mode==='vop' && !paused){
    playbackTime=Math.min(vopClip.duration,playbackTime+elapsed*speed);updateEpisodeFrame();
    if(playbackTime>=vopClip.duration){paused=true;updateRunStatus();}
@@ -416,7 +488,7 @@ export function initRobot() {
    playbackTime=(playbackTime+elapsed*speed)%activeMotion().duration;
    g1.pose(robotRoot,mode,playbackTime);updatePlaybackUI();
   }
-  if (!humanoid && ready && mode!=='vop' && (transition || (mode === 'run' && !paused))) {
+  if (!humanoid && ready && mode!=='vop' && (mode === 'run' ? !paused : transition)) {
    let destination = staticAngles;
    if (mode === 'run') {
     if (!paused) playbackTime = (playbackTime + elapsed * speed) % runClip.loopDuration;
@@ -432,14 +504,20 @@ export function initRobot() {
    } else currentAngles.set(destination);
    applyAngles(currentAngles);
   }
-  if ((ready||humanoid) && grid.visible && !reducedMotion.matches && !(mode === 'run' && paused)) {
-   dial.rotation.y -= Math.min(elapsed, .1) * (mode === 'run' ? speed : .23);
+  if(mode==='stand' && (humanoid||ready) && !switching && !transition)idleGesture(elapsed);
+  if(mode==='walk'||mode==='run'||mode==='vop'){
+   footsteps.update(playbackTime,reducedMotion.matches);
+   if(echoEnabled)echo.update(playbackTime,mode,humanoid?g1:null,mode==='vop'?vopClip:activeMotion(),currentAngles,vopSample);
   }
-  controls.update(Math.min(elapsed, .1));
+  if(grid.visible && !frozen){
+   updateTurntable(elapsed,false,reducedMotion.matches);
+  }
   if(mode==='vop')vopScene.updateOcclusion(elapsed);
   renderer.render(scene, camera);
+  redraw=false;
  });
  renderer.domElement.addEventListener('webglcontextlost', event => {
+  blueprint.stop();
   event.preventDefault(); loading.classList.remove('loaded');
   label.hidden=false;label.textContent = '3D view interrupted. Reload the page to restore it.'; status.textContent = 'VIEWER INTERRUPTED';
  });

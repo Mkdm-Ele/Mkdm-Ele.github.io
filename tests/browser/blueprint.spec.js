@@ -1,0 +1,32 @@
+import {test,expect} from '@playwright/test';
+
+test('blueprint only plays on manual switches and can be interrupted',async({page})=>{
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ page.on('console',msg=>{if(msg.type()==='error'&&msg.text().includes('Shader Error'))errors.push(msg.text())});
+ await page.goto('/?robot=g1&motion=vop');
+ const active=page.locator('#robot-viewport canvas[data-blueprint]');
+ const select=name=>page.locator('[data-model='+name+']').click();
+ await expect(page.locator('#vop-readout')).toBeVisible();
+ await expect(active).toHaveCount(0);
+ await select('go2');
+ await expect(active).toBeVisible();
+ await expect(page.locator('.bp-count')).toHaveText('12 JOINTS');
+ await expect(active).toHaveCSS('mask-image','none');
+ await page.waitForTimeout(200);
+ await expect(active).toBeVisible();
+ await expect(active).toHaveCount(0);
+ await page.setViewportSize({width:375,height:780});
+ await select('g1');
+ await expect(active).toBeVisible();
+ await expect(page.locator('.bp-count')).toHaveText('21 JOINTS');
+ await page.locator('[data-pose=walk]').click();
+ await expect(page.locator('.blueprint-hud')).toBeHidden();
+ await expect(active).toHaveCount(0);
+ await expect(page.locator('#model-status')).toContainText('WALKING');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await select('go2');
+ await expect(page.locator('[data-model=go2]')).toHaveAttribute('aria-pressed','true');
+ await expect(active).toHaveCount(0);
+ expect(errors).toEqual([]);
+});

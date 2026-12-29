@@ -1,0 +1,35 @@
+.robot-console.is-switching :is(.console-heading,.viewer-tools,.stage-caption){
+ opacity:calc(1 - var(--bp-alpha,0));
+}
+#robot-viewport canvas[data-blueprint]{border-radius:14px;mask-image:none}
+.blueprint-hud{
+ display:none;position:absolute;inset:0;z-index:2;pointer-events:none;
+ color:#ecebe6;font:11px/1 'DM Mono',monospace;letter-spacing:.06em;
+ opacity:var(--bp-alpha,0);container-type:inline-size;
+}
+.is-switching .blueprint-hud{display:block}
+.blueprint-hud span,.blueprint-hud i{position:absolute}
+.bp-model{top:19px;left:18px}
+.bp-count{right:18px;top:19px;color:#b9c4cb}
+.bp-percent{bottom:17px;right:18px}
+.bp-meter{
+ left:18px;bottom:19px;width:min(18%,105px);height:6px;clip-path:inset(0 var(--remaining,100%) 0 0);
+ background:repeating-linear-gradient(90deg,#d9a179 0 3px,transparent 3px 5px);
+}
+.blueprint-hud i{
+ width:12px;height:54%;top:23%;
+ background:linear-gradient(#b5c1c7,#b5c1c7) top/100% 1px no-repeat,
+ linear-gradient(#b5c1c7,#b5c1c7) bottom/100% 1px no-repeat,
+ repeating-linear-gradient(#95a5ad 0 1px,transparent 1px 8px) left/4px 100% no-repeat;
+ border-left:1px solid #93a2ab73;
+}
+.blueprint-hud i:first-of-type{left:9%}
+.blueprint-hud i:last-of-type{right:9%;transform:scaleX(-1)}
+@container(max-width:400px){
+ .blueprint-hud span{font-size:9px}
+ .bp-model,.bp-count{top:13px}
+ .bp-model,.bp-meter{left:12px}
+ .bp-count,.bp-percent{right:12px}
+ .blueprint-hud i:first-of-type{left:4%}
+ .blueprint-hud i:last-of-type{right:4%}
+}
