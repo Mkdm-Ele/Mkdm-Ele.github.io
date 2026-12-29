@@ -12,7 +12,7 @@ function pose(value, label) {
  if (norm < .9 || norm > 1.1) throw new Error(`Invalid quaternion: ${label}`);
  return value;
 }
-export function parseEpisode(data) {
+export function parseEpisode(data, jointNames=GO2_JOINTS) {
  if (data?.schema_version !== 1 || !Array.isArray(data.frames) || data.frames.length < 2)
   throw new Error('Unsupported or empty episode');
  vector(data.env_origin, 3, 'world origin'); vector(data.start, 3, 'start'); vector(data.goal, 3, 'goal');
@@ -20,9 +20,9 @@ export function parseEpisode(data) {
  const [xmin,xmax,ymin,ymax] = data.room_bounds;
  if (xmin >= xmax || ymin >= ymax || !Number.isFinite(data.goal_radius) || data.goal_radius <= 0)
   throw new Error('Invalid room or goal dimensions');
- if (!Array.isArray(data.joint_names) || data.joint_names.length !== 12 || new Set(data.joint_names).size !== 12)
+ if (!Array.isArray(data.joint_names) || data.joint_names.length !== jointNames.length || new Set(data.joint_names).size !== jointNames.length)
   throw new Error('Invalid joint names');
- const jointMap = GO2_JOINTS.map(name => {
+ const jointMap = jointNames.map(name => {
   const index = data.joint_names.indexOf(name);
   if (index < 0) throw new Error('Missing joint: ' + name);
   return index;
@@ -43,7 +43,7 @@ export function parseEpisode(data) {
   if (!Number.isFinite(frame.t)) throw new Error('Invalid timestamp');
   times[index] = frame.t - origin;
   if (index && times[index] <= times[index - 1]) throw new Error('Timestamps must strictly increase');
-  pose(frame.robot, 'robot pose'); vector(frame.joint_position, 12, 'joint positions');
+  pose(frame.robot, 'robot pose'); vector(frame.joint_position, jointNames.length, 'joint positions');
   vector(frame.base_linear_velocity, 3, 'body velocity');
   if (!Array.isArray(frame.obstacles) || frame.obstacles.length !== data.obstacles.length) throw new Error('Obstacle count mismatch');
   frame.obstacles.forEach(value => pose(value, 'obstacle pose'));
@@ -62,7 +62,7 @@ export function episodeInterval(clip, seconds) {
  return { low, high, mix: (time - clip.times[low]) / (clip.times[high] - clip.times[low]), time };
 }
 export function createEpisodeSample(clip) {
- return { robot: new Float64Array(7), joints: new Float64Array(12), velocity: new Float64Array(3),
+ return { robot: new Float64Array(7), joints: new Float64Array(clip.joint_names.length), velocity: new Float64Array(3),
   obstacles: clip.obstacles.map(() => new Float64Array(7)), frameIndex: 0, distance: 0, time: 0 };
 }
 const qa = new Quaternion(), qb = new Quaternion();
@@ -76,7 +76,7 @@ export function sampleEpisode(clip, seconds, out = createEpisodeSample(clip)) {
  const a = clip.frames[low], b = clip.frames[high];
  interpolatePose(a.robot, b.robot, mix, out.robot);
  a.obstacles.forEach((value, i) => interpolatePose(value, b.obstacles[i], mix, out.obstacles[i]));
- for (let i = 0; i < 12; i++) out.joints[i] = a.joints[i] + (b.joints[i] - a.joints[i]) * mix;
+ for (let i = 0; i < out.joints.length; i++) out.joints[i] = a.joints[i] + (b.joints[i] - a.joints[i]) * mix;
  for (let i = 0; i < 3; i++) out.velocity[i] = a.base_linear_velocity[i] + (b.base_linear_velocity[i] - a.base_linear_velocity[i]) * mix;
  out.frameIndex = mix === 1 ? high : low;
  out.distance = clip.distances[low] + (clip.distances[high] - clip.distances[low]) * mix;

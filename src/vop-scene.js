@@ -107,7 +107,8 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot, r
  const traveled=new THREE.Mesh(traveledGeometry,new THREE.MeshBasicMaterial({color:0xff4a00,side:THREE.DoubleSide}));world.add(traveled);
  const halo=new THREE.Mesh(new THREE.RingGeometry(.32,.345,48),new THREE.MeshBasicMaterial({color:0xff4a00,transparent:true,opacity:.65}));world.add(halo);
  const heading=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(),.8,0xb93600,.16,.10);world.add(heading);
- const rays=[0,.28,-.28].map(offset=>({offset,ray:new THREE.Raycaster()}));
+ const humanoid=clip.joint_names.length===21;
+ const rays=(humanoid?[0,.46,-.58]:[0,.28,-.28]).map(offset=>({offset,ray:new THREE.Raycaster()}));
  const sight=new THREE.Vector3(),bodyAxis=new THREE.Vector3();
  const position=new THREE.Vector3(), lastFollow=new THREE.Vector3(), direction=new THREE.Vector3();
  const quaternion=new THREE.Quaternion();let view='overview',active=false,latest=null;
@@ -130,7 +131,7 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot, r
  let lastYaw=0;
  function followPose(){
   const i=latest.frameIndex;
-  position.copy(robotRoot.position).setY(.38);
+  position.copy(robotRoot.position).setY(humanoid?.73:.38);
   if(i===yaw.length-1)return yaw[i];
   const mix=(latest.time-clip.times[i])/(clip.times[i+1]-clip.times[i]);
   const delta=yaw[i+1]-yaw[i];
@@ -145,7 +146,7 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot, r
    const offset=view==='side'?new THREE.Vector3(-2.15,2.35,4.65):new THREE.Vector3(-2.55,1.55,0);
    offset.applyAxisAngle(upAxis,lastYaw).multiplyScalar(Math.max(1,Math.min(1.7,1/camera.aspect)));
    camera.position.copy(position).add(offset);
-   controls.target.set(view==='side'?.72:.85,.28,0).applyAxisAngle(upAxis,lastYaw).add(position);
+   controls.target.set(view==='side'?.72:.85,humanoid?.05:.28,0).applyAxisAngle(upAxis,lastYaw).add(position);
   }else if(view==='overview'){
    // Keep the sightline on the corridor axis even when both markers are off-center.
    const scale=Math.max(1,Math.min(2,1.18/camera.aspect));
@@ -194,7 +195,8 @@ export function createEpisodeScene(clip, { scene, camera, controls, robotRoot, r
  function updateOcclusion(elapsed){
   if(!active)return;
   world.updateMatrixWorld(true);
-  bodyAxis.set(1,0,0).applyQuaternion(robotRoot.quaternion);
+  if(humanoid)bodyAxis.copy(upAxis);
+  else bodyAxis.set(1,0,0).applyQuaternion(robotRoot.quaternion);
   for(const {offset,ray} of rays){
    sight.copy(robotRoot.position).addScaledVector(bodyAxis,offset).sub(camera.position);
    ray.far=Math.max(0,sight.length()-.08);

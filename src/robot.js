@@ -1,7 +1,8 @@
+import { loadG1 } from './g1.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
-import URDFLoader from 'urdf-loader';
+import {loadGo2,upgradeGo2} from './go2.js';
+import {initialModel} from './model-assets.js';
 import { parseEpisode, sampleEpisode, createEpisodeSample } from './vop-episode.js';
 import { createEpisodeScene } from './vop-scene.js';
 import { createPerceptionMap } from './vop-perception.js';
@@ -52,10 +53,15 @@ export function initRobot() {
  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
  const robotRoot = new THREE.Group(); robotRoot.rotation.x = -Math.PI / 2; scene.add(robotRoot);
 
- let robot, ready = false, failed = false, visible = true, mode = 'stand';
+ let robot, ready = false, switching = false, visible = true, mode = 'stand';
  let runClip, runPromise, modeRequest = 0, playbackTime = 0, paused = false, speed = 1;
  let transition = null, lastFrameTime, viewFit = 1;
- let vopClip, vopPromise, vopScene, vopSample, perception;
+ let vopClip, vopScene, vopSample, perception;
+ let humanoid=false, g1;
+ const episodes=new Map();
+ const activeMotion=()=>humanoid?g1.clips[mode]:runClip;
+ const modelButtons=[...document.querySelectorAll('[data-model]')];
+ const gaitButton=document.querySelector('[data-pose="crouch"]');
  const currentAngles = poseAngles('stand');
  const sampledAngles = new Float64Array(GO2_JOINTS.length);
  let staticAngles = poseAngles('stand');
@@ -67,8 +73,9 @@ export function initRobot() {
  const poseButtons = [...document.querySelectorAll('[data-pose]')];
  const vopViewbar = document.querySelector('#vop-viewbar');
  const vopReadout = document.querySelector('#vop-readout');
+ const distanceLabel=document.querySelector('#vop-distance').parentElement.firstChild;
  const vopPerception = document.querySelector('#vop-perception');
- const originalHeading = document.querySelector('.console-heading').innerHTML;
+ const originalHeading = document.querySelector('.console-heading').innerHTML.replace('Meet G1','Meet Go2');
  const timelineLabel = document.querySelector('label[for="run-progress"]');
  const runControls = document.querySelector('#run-controls');
  const pauseButton = document.querySelector('#pause-run');
@@ -92,7 +99,7 @@ export function initRobot() {
  }
 
  function updatePlaybackUI() {
-  const clip = mode === 'vop' ? vopClip : runClip;
+  const clip = mode === 'vop' ? vopClip : activeMotion();
   if (!clip) return;
   const time = Math.min(playbackTime, clip.duration), digits = mode === 'vop' ? 2 : 1;
   progress.value = String(time);
@@ -102,42 +109,48 @@ export function initRobot() {
  }
  function updateRunStatus() {
   const nav = mode === 'vop', ended = nav && playbackTime >= vopClip.duration;
+  distanceLabel.textContent=ended && vopClip.success?'Reached':'To goal ';
   pauseButton.textContent = ended ? 'Replay' : paused ? 'Resume' : 'Pause';
-  pauseButton.setAttribute('aria-label', (ended ? 'Replay' : paused ? 'Resume' : 'Pause') + (nav ? ' VOP-Nav' : ' running'));
+  pauseButton.setAttribute('aria-label', (ended ? 'Replay' : paused ? 'Resume' : 'Pause') + (nav ? ' VOP-Nav' : mode==='walk'?' walking':' running'));
+  if(mode==='walk'){status.textContent=paused?'WALK PAUSED':'WALKING · RECORDED MOTION';return;}
   status.textContent = nav ? (ended ? (vopClip.success ? 'GOAL REACHED · RECORDED RESULT' : 'EPISODE COMPLETE') : paused ? 'VOP-NAV PAUSED' : 'VOP-NAV · RECORDED EPISODE') : paused ? 'RUN PAUSED' : 'RUNNING · RECORDED MOTION';
  }
  function updateEpisodeFrame() {
   sampleEpisode(vopClip, playbackTime, vopSample);
-  currentAngles.set(vopSample.joints);
-  GO2_JOINTS.forEach((name, i) => robot.setJointValue(name, currentAngles[i]));
+  if(humanoid)g1.articulate(vopSample.joints);
+  else {
+   currentAngles.set(vopSample.joints);
+   GO2_JOINTS.forEach((name,i)=>robot.setJointValue(name,currentAngles[i]));
+  }
   // Unlike Run, this recording includes the measured base pose: never floor-fit it.
   vopScene.update(vopSample);
   const distance = Math.hypot(vopSample.robot[0]-vopClip.goal[0],vopSample.robot[1]-vopClip.goal[1]);
   document.querySelector('#vop-distance').textContent = distance.toFixed(2) + ' m';
   document.querySelector('#vop-velocity').textContent = Math.hypot(...vopSample.velocity.slice(0,2)).toFixed(2) + ' m/s';
   document.querySelector('#vop-travelled').textContent = vopSample.distance.toFixed(2) + ' m';
-  perception.update(vopSample.frameIndex);
+  perception?.update(vopSample.frameIndex);
   updatePlaybackUI();
  }
  function setMode(next) {
   const wasNav = mode === 'vop';
   mode = next;
-  const nav = mode === 'vop', playing = nav || mode === 'run';
-  transition = nav ? null : { from: currentAngles.slice(), elapsed: 0 };
+  const nav = mode === 'vop', playing = nav || mode === 'run' || mode==='walk';
+  transition = nav || humanoid ? null : { from: currentAngles.slice(), elapsed: 0 };
   runControls.hidden = !playing;
-  vopViewbar.hidden = vopReadout.hidden = vopPerception.hidden = !nav;
+  vopViewbar.hidden = vopReadout.hidden = !nav;
+  vopPerception.hidden = !nav || humanoid;
   consoleEl.classList.toggle('vop-mode', nav);
   vopScene?.setVisible(nav); grid.visible = !nav;
   // Preserve recorded angles exactly; the simulator has sub-milliradian limit overshoot.
-  GO2_JOINTS.forEach(name => { robot.joints[name].ignoreLimits = nav; });
-  document.querySelector('.console-heading').innerHTML = nav ? '<div><h2 id="playground-title">VOP-Nav<span class="accent-dot">.</span></h2></div><span class="model-badge">EPISODE REPLAY</span>' : originalHeading;
+  if(!humanoid)GO2_JOINTS.forEach(name => { robot.joints[name].ignoreLimits = nav; });
+  document.querySelector('.console-heading').innerHTML = nav ? '<div><h2 id="playground-title">VOP-Nav<span class="accent-dot">.</span></h2></div><span class="model-badge">EPISODE REPLAY</span>' : humanoid?originalHeading.replace('Go2','G1'):originalHeading;
   poseButtons.forEach(button => {
    const active = button.dataset.pose === mode;
    button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
   });
   if (nav || wasNav) {
    controls.autoRotate = false; rotateButton.setAttribute('aria-pressed','false');rotateButton.querySelector('span').textContent='Auto-rotate';
-   controls.minDistance = nav ? 1.5 : .65; controls.maxDistance = nav ? 60 : 3.5;
+   controls.minDistance = nav ? 1.5 : .65; controls.maxDistance = nav ? 60 : humanoid?7:3.5;
    camera.fov = nav ? 40 : 31; camera.far = nav ? 120 : 30; camera.updateProjectionMatrix();
    key.position.set(...(nav ? [7,9,3] : [1,2.5,1.5]));
    key.shadow.intensity=nav ? .36 : 1;
@@ -146,15 +159,19 @@ export function initRobot() {
   }
   if (playing) {
    playbackTime = 0; paused = false;
-   progress.max = String(Number((nav ? vopClip : runClip).duration.toFixed(6)));
-   runControls.setAttribute('aria-label', nav ? 'VOP-Nav playback' : 'Running playback');
-   progress.setAttribute('aria-label', nav ? 'VOP-Nav playback position' : 'Running playback position');
-   speedSelect.setAttribute('aria-label', nav ? 'VOP-Nav playback speed' : 'Running playback speed');
-   timelineLabel.textContent = nav ? 'Recorded navigation · '+Math.round(1/vopClip.dt)+' Hz' : 'Recorded motion';
+   progress.max = String(Number((nav ? vopClip : activeMotion()).duration.toFixed(6)));
+   const playback=(nav?'VOP-Nav':mode==='walk'?'Walking':'Running')+' playback';
+   runControls.setAttribute('aria-label',playback);
+   progress.setAttribute('aria-label',playback+' position');
+   speedSelect.setAttribute('aria-label',playback+' speed');
+   timelineLabel.textContent=nav?'Recorded navigation · '+Math.round(1/vopClip.dt)+' Hz':humanoid?'G1 · MuJoCo · 50 Hz':'Recorded motion';
    updateRunStatus();updatePlaybackUI();
-  } else { staticAngles = poseAngles(mode); status.textContent = 'READY TO EXPLORE'; }
+  } else { if(!humanoid)staticAngles = poseAngles(mode); status.textContent = 'READY TO EXPLORE'; }
   if (nav) {
-   updateEpisodeFrame();setVopView('overview');perception.show();
+   updateEpisodeFrame();setVopView('overview');perception?.show();
+  } else if(humanoid){
+   g1.pose(robotRoot,mode,0);
+   if(wasNav)reset();
   } else if (wasNav) {
    robotRoot.position.set(0,0,0);robotRoot.rotation.set(-Math.PI/2,0,0);applyAngles(currentAngles);reset();
   }
@@ -193,42 +210,104 @@ export function initRobot() {
   finally { runPromise = null; }
  }
 
- async function loadVop() {
-  if (vopClip) return vopClip;
-  if (!vopPromise) vopPromise = (async () => {
-   const controller = new AbortController(),timeout = setTimeout(()=>controller.abort(),20000);
+ async function loadVop(isG1) {
+  if(episodes.has(isG1))return episodes.get(isG1);
+  const promise=(async()=>{
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
    try {
-    const response = await fetch('/models/go2/motions/vop-nav/episode.json',{signal:controller.signal});
-    if (!response.ok) throw new Error('Episode unavailable');
-    const clip = parseEpisode(await response.json());
-    GO2_JOINTS.forEach((name,i)=>{
+    const url=isG1?'/models/g1/episode.json':'/models/go2/motions/vop-nav/episode.json';
+    const response=await fetch(url,{signal:controller.signal});
+    if(!response.ok)throw new Error('Episode unavailable');
+    const clip=parseEpisode(await response.json(),isG1?g1.names:GO2_JOINTS);
+    if(!isG1)GO2_JOINTS.forEach((name,i)=>{
      const joint=robot.joints[name];
-     if (!joint || clip.frames.some(frame=>frame.joints[i]<joint.limit.lower-.001 || frame.joints[i]>joint.limit.upper+.001)) throw new Error('Episode joint outside model limits: '+name);
+     if(!joint||clip.frames.some(frame=>frame.joints[i]<joint.limit.lower-.001||frame.joints[i]>joint.limit.upper+.001))
+      throw new Error('Episode joint outside model limits: '+name);
     });
-    vopScene = createEpisodeScene(clip,{scene,camera,controls,robotRoot,renderer});vopScene.setVisible(false);
-    vopScene.setPathVisible(document.querySelector('#vop-trail').checked);
-    vopSample = createEpisodeSample(clip);perception = createPerceptionMap(clip);vopClip=clip;
-    document.querySelector('#vop-dynamic-count').textContent=clip.obstacles.filter(o=>o.kind==='dynamic').length;
-    document.querySelector('#vop-static-count').textContent=clip.obstacles.filter(o=>!['dynamic','wall'].includes(o.kind)).length;
-    return clip;
-   } finally { clearTimeout(timeout); }
+    const arena=createEpisodeScene(clip,{scene,camera,controls,robotRoot,renderer});
+    arena.setVisible(false);
+    return {clip,arena,sample:createEpisodeSample(clip),map:isG1?null:createPerceptionMap(clip)};
+   } finally {clearTimeout(timeout);}
   })();
-  try { return await vopPromise; } finally {vopPromise=null;}
+  episodes.set(isG1,promise);
+  try{return await promise;}catch(error){episodes.delete(isG1);throw error;}
  }
- poseButtons.forEach(button => button.addEventListener('click', async () => {
+ function selectEpisode({clip,arena,sample,map}){
+  vopScene=arena;vopSample=sample;vopClip=clip;perception=map;
+  arena.setPathVisible(document.querySelector('#vop-trail').checked);
+  document.querySelector('#vop-dynamic-count').textContent=clip.obstacles.filter(o=>o.kind==='dynamic').length;
+  document.querySelector('#vop-static-count').textContent=clip.obstacles.filter(o=>!['dynamic','wall'].includes(o.kind)).length;
+ }
+ poseButtons.forEach(button=>button.addEventListener('click',async()=>{
   const next=button.dataset.pose,request=++modeRequest;
-  if (next !== 'run' && next !== 'vop') { setMode(next); return; }
-  if (mode === next) return;
+  if(next!=='vop'&&(humanoid||next!=='run')){setMode(next);return;}
+  if(mode===next)return;
   const name=next==='vop'?'VOP-Nav':'Run';
-  button.disabled = true;button.textContent='Loading…';status.textContent='LOADING '+name.toUpperCase();
+  button.disabled=true;button.textContent='Loading…';status.textContent='LOADING '+name.toUpperCase();
   try {
-   await (next==='vop'?loadVop():loadRun());
-   if(request===modeRequest)setMode(next);
+   const result=await (next==='vop'?loadVop(humanoid):loadRun());
+   if(request!==modeRequest)return;
+   if(next==='vop')selectEpisode(result);
+   setMode(next);
   } catch(error){
    if(request===modeRequest)status.textContent=name.toUpperCase()+' UNAVAILABLE · CLICK '+name.toUpperCase()+' TO RETRY';
-   console.warn('Go2 motion:',error.message);
-  } finally {button.disabled=!ready;button.textContent=name;}
+   console.warn('Robot motion:',error.message);
+  } finally {button.disabled=switching||!(humanoid||ready);button.textContent=name;}
  }));
+ async function selectModel(button){
+  const next=button.dataset.model==='g1';
+  if(switching||(next===humanoid&&(next?g1:ready)))return;
+  switching=true;
+  ++modeRequest;
+  poseButtons.forEach(b=>b.disabled=true);
+  modelButtons.forEach(b=>b.disabled=true);
+  try{
+   if(next&&!g1){
+    button.textContent='…';
+    g1=await loadG1();
+    robotRoot.add(g1.root);
+   }
+   if(!next&&!ready){
+    button.textContent='…';
+    robot=await loadGo2();
+    robotRoot.add(robot);
+    feet=['FL','FR','RL','RR'].map(leg=>robot.links[leg+'_foot']);
+    ready=true;
+   }
+   if(!next){
+    robotRoot.position.set(0,0,0);
+    robotRoot.rotation.set(-Math.PI/2,0,0);
+    currentAngles.set(poseAngles('stand'));
+    applyAngles(currentAngles);
+   }
+   humanoid=next;
+   if(robot)robot.visible=!next;
+   if(g1)g1.root.visible=next;
+   gaitButton.dataset.pose=next?'walk':'crouch';
+   gaitButton.textContent=next?'Walk':'Crouch';
+   target.y=next?.69:.19;
+   if(next)defaultPosition.set(2.58,1.18,1.6);
+   else defaultPosition.set(1.03,.68,1.18);
+   grid.scale.setScalar(next?1.55:1);
+   controls.maxDistance=next?7:3.5;
+   viewport.setAttribute('aria-label',viewport.getAttribute('aria-label').replace(/Go2|G1/,next?'G1':'Go2'));
+   modelButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+   loading.classList.toggle('loaded',next||ready);
+   document.querySelector('#model-dot').classList.add('ready');
+   label.hidden=true;
+   setMode('stand');
+   reset();
+  }catch(error){
+   status.textContent=(next?'G1':'GO2')+' UNAVAILABLE · CLICK TO RETRY';
+   console.warn(error);
+  }finally{
+   button.textContent=next?'G1':'Go2';
+   switching=false;
+   poseButtons.forEach(b=>b.disabled=!(humanoid||ready));
+   modelButtons.forEach(b=>b.disabled=false);
+  }
+ }
+ modelButtons.forEach(button=>button.addEventListener('click',()=>selectModel(button)));
  pauseButton.addEventListener('click', () => {
   if(mode==='vop' && playbackTime>=vopClip.duration){playbackTime=0;paused=false;updateEpisodeFrame();}
   else paused=!paused;
@@ -241,47 +320,26 @@ export function initRobot() {
    if(playbackTime>=vopClip.duration)paused=true;
    updateEpisodeFrame();updateRunStatus();return;
   }
+  if(humanoid){
+   if(mode==='walk'||mode==='run'){
+    playbackTime=Number(progress.value);g1.pose(robotRoot,mode,playbackTime);updatePlaybackUI();
+   }
+   return;
+  }
   if (!runClip || mode !== 'run') return;
   playbackTime=Number(progress.value);transition=null;
   sampleJointMotion(runClip,playbackTime,currentAngles);applyAngles(currentAngles);updatePlaybackUI();
  });
 
- const manager = new THREE.LoadingManager();
- manager.onProgress = (_, loaded, total) => { label.textContent = `Assembling Go2 · ${Math.round(loaded / total * 100)}%`; };
- manager.onError = url => {
-  failed = true; label.textContent = 'A model file could not load. Reload to try again.';
-  status.textContent = 'MODEL LOAD FAILED'; console.error('Model asset failed:', url);
- };
- const loader = new URDFLoader(manager); loader.packages = { go2_description: '/models/go2' };
- const meshCache = new Map();
- loader.loadMeshCb = (path, mgr, done) => {
-  if (!meshCache.has(path)) meshCache.set(path, new Promise((resolve, reject) =>
-   new ColladaLoader(mgr).load(path, result => resolve(result.scene), undefined, reject)));
-  meshCache.get(path).then(mesh => done(mesh.clone(true))).catch(error => done(null, error));
- };
- manager.onLoad = () => {
-  Promise.all(meshCache.values()).then(() => {
-   if (failed || !robot) return;
-   robot.traverse(child => {
-    if (!child.isMesh) return;
-    child.castShadow = true; child.receiveShadow = true;
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
-    materials.forEach(material => { if (material) material.side = THREE.DoubleSide; });
-   });
-   feet = ['FL', 'FR', 'RL', 'RR'].map(leg => robot.links[leg + '_foot']);
-   applyAngles(currentAngles); ready = true;
-   loading.classList.add('loaded'); document.querySelector('#model-dot').classList.add('ready');
-   status.textContent = 'READY TO EXPLORE';
-   poseButtons.forEach(button => button.disabled = false);
-  }).catch(error => {
-   failed = true; label.textContent = 'Unable to prepare Go2. Please reload to try again.';
-   status.textContent = 'MODEL LOAD FAILED'; console.error(error);
-  });
- };
- loader.load('/models/go2/go2.urdf', result => { robot = result; robotRoot.add(robot); }, undefined, error => {
-  failed = true; label.textContent = 'Unable to load Go2. Please reload to try again.';
-  status.textContent = 'MODEL LOAD FAILED'; console.error(error);
- });
+ let detailRequested=false;
+ function checkDetail(){
+  if(!ready||humanoid||detailRequested)return;
+  if(!document.fullscreenElement&&(mode==='vop'||controls.getDistance()>=1.45*viewFit))return;
+  detailRequested=true;
+  upgradeGo2(robot).catch(error=>console.warn('Keeping Go2 preview',error));
+ }
+ controls.addEventListener('change',checkDetail);
+ document.addEventListener('fullscreenchange',checkDetail);
 
  const reset = () => { if(mode==='vop'){vopScene.fit();return;} camera.up.set(0,1,0);camera.position.copy(defaultPosition).sub(target).multiplyScalar(viewFit).add(target); controls.target.copy(target); controls.update(); };
  const zoom = factor => {
@@ -293,6 +351,12 @@ export function initRobot() {
  document.querySelector('#zoom-in').addEventListener('click', () => zoom(.85));
  document.querySelector('#zoom-out').addEventListener('click', () => zoom(1.18));
  const rotateButton = document.querySelector('#auto-rotate');
+ const initialSelection=new URLSearchParams(location.search);
+ selectModel(modelButtons.find(b=>b.dataset.model===initialModel)).then(()=>{
+   checkDetail();
+   const motion=initialSelection.get('motion');
+   if(humanoid&&['run','walk','vop'].includes(motion))document.querySelector('[data-pose="'+motion+'"]').click();
+  });
  rotateButton.addEventListener('click', () => {
   controls.autoRotate = !controls.autoRotate;
   rotateButton.setAttribute('aria-pressed', String(controls.autoRotate));
@@ -344,11 +408,15 @@ export function initRobot() {
   const elapsed = lastFrameTime === undefined ? 0 : Math.max(0, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
   if (!visible || document.hidden) return;
-  if(ready && mode==='vop' && !paused){
+  if((ready||humanoid) && mode==='vop' && !paused){
    playbackTime=Math.min(vopClip.duration,playbackTime+elapsed*speed);updateEpisodeFrame();
    if(playbackTime>=vopClip.duration){paused=true;updateRunStatus();}
   }
-  if (ready && mode!=='vop' && (transition || (mode === 'run' && !paused))) {
+  if(humanoid && (mode==='walk'||mode==='run') && !paused){
+   playbackTime=(playbackTime+elapsed*speed)%activeMotion().duration;
+   g1.pose(robotRoot,mode,playbackTime);updatePlaybackUI();
+  }
+  if (!humanoid && ready && mode!=='vop' && (transition || (mode === 'run' && !paused))) {
    let destination = staticAngles;
    if (mode === 'run') {
     if (!paused) playbackTime = (playbackTime + elapsed * speed) % runClip.loopDuration;
@@ -364,7 +432,7 @@ export function initRobot() {
    } else currentAngles.set(destination);
    applyAngles(currentAngles);
   }
-  if (ready && grid.visible && !reducedMotion.matches && !(mode === 'run' && paused)) {
+  if ((ready||humanoid) && grid.visible && !reducedMotion.matches && !(mode === 'run' && paused)) {
    dial.rotation.y -= Math.min(elapsed, .1) * (mode === 'run' ? speed : .23);
   }
   controls.update(Math.min(elapsed, .1));
@@ -373,6 +441,6 @@ export function initRobot() {
  });
  renderer.domElement.addEventListener('webglcontextlost', event => {
   event.preventDefault(); loading.classList.remove('loaded');
-  label.textContent = '3D view interrupted. Reload the page to restore it.'; status.textContent = 'VIEWER INTERRUPTED';
+  label.hidden=false;label.textContent = '3D view interrupted. Reload the page to restore it.'; status.textContent = 'VIEWER INTERRUPTED';
  });
 }

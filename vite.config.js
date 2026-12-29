@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -49,4 +51,8 @@ function localWriter(server) {
     }
   });
 }
-export default defineConfig({server:{host:'127.0.0.1',cors:false},plugins:[{name:'local-writer',configureServer:localWriter}]});
+const modelFiles=['go2/preview.bin.gz','go2/detail.bin.gz','g1/model.json','g1/mesh.bin.gz'];
+const versions=Object.fromEntries(modelFiles.map(file=>[file,
+  createHash('sha256').update(readFileSync(join('public/models',file))).digest('hex').slice(0,16)
+]));
+export default defineConfig({define:{__MODEL_VERSIONS__:JSON.stringify(versions)},server:{host:'127.0.0.1',cors:false},plugins:[{name:'local-writer',configureServer:localWriter}]});

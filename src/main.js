@@ -1,3 +1,4 @@
+import {warmModel} from './model-assets.js';
 import './style.css';
 import './blog/blog.css';
 import '@fontsource-variable/dm-sans';
@@ -18,7 +19,11 @@ try {
     const { renderBlog } = await import('./blog/public.js');
     await renderBlog();
   } else if (path === '/') {
-    await import('./home.js');
+    warmModel();
+    const viewer=import('./robot.js');
+    viewer.catch(()=>{});
+    const home=await import('./home.js');
+    home.startViewer(viewer);
   } else {
     document.querySelector('#app').innerHTML = '<main class="site-shell journal-page"><h1>Page not found.</h1><a href="/">Back home ↗</a></main>';
   }

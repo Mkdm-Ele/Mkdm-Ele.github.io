@@ -1,3 +1,4 @@
+import {initialModel} from './model-assets.js';
 import './home.css';
 import { mountPortfolio } from './portfolio.js';
 import { mountHomeMotion } from './home-motion.js';
@@ -37,21 +38,26 @@ document.querySelector('#app').innerHTML = `
         </a>
       </section>
       <section id="playground" class="playground" aria-labelledby="playground-title">
-        <div class="section-label"><span><span class="section-number">01</span> PLAYGROUND</span></div>
+        <div class="section-label"><span><span class="section-number">01</span> PLAYGROUND</span>
+          <div class="robot-picker" role="group" aria-label="Robot model">
+            <button disabled data-model="go2" aria-pressed="${initialModel==='go2'}">Go2</button>
+            <button disabled data-model="g1" aria-pressed="${initialModel==='g1'}">G1</button>
+          </div>
+        </div>
         <div class="robot-console">
-          <div class="console-heading"><div><p class="eyebrow">UNITREE ROBOTICS</p><h2 id="playground-title">Meet Go2<span class="tiny-period">.</span></h2></div></div>
+          <div class="console-heading"><div><p class="eyebrow">UNITREE ROBOTICS</p><h2 id="playground-title">Meet ${initialModel==="g1"?"G1":"Go2"}<span class="tiny-period">.</span></h2></div></div>
           <div class="vop-viewbar" id="vop-viewbar" hidden>
             <div class="vop-views" role="group" aria-label="Navigation camera"><button data-vop-view="overview" aria-pressed="true">Overview</button><button data-vop-view="side" aria-pressed="false">Side follow</button><button data-vop-view="rear" aria-pressed="false">Rear follow</button><button data-vop-view="top" aria-pressed="false">Top view</button></div>
             <label class="vop-trail-toggle"><input id="vop-trail" type="checkbox"> Trajectory</label>
           </div>
-          <div id="robot-viewport" role="region" tabindex="0" aria-label="Interactive Go2 robot. Drag to orbit, scroll to zoom, right-drag to pan. Use arrow keys to orbit, plus or minus to zoom, and R to reset."><div class="viewer-loading" id="viewer-loading"><span class="loading-orbit"></span><span id="loading-label">Assembling Go2…</span></div></div>
+          <div id="robot-viewport" role="region" tabindex="0" aria-label="Interactive ${initialModel==="g1"?"G1":"Go2"} robot. Drag to orbit, scroll to zoom, right-drag to pan. Use arrow keys to orbit, plus or minus to zoom, and R to reset."><div class="viewer-loading" id="viewer-loading"><img src="/models/${initialModel}/stand.webp" fetchpriority="high" alt=""><span id="loading-label" hidden></span></div></div>
           <div class="vop-readout" id="vop-readout" hidden>
             <div class="vop-legend"><span><i class="vop-dot moving"></i><b id="vop-dynamic-count">8</b> moving</span><span><i class="vop-dot fixed"></i><b id="vop-static-count">6</b> static</span><span class="vop-legend-path">— Travelled path</span></div>
             <div class="vop-metrics"><span>To goal <strong id="vop-distance">—</strong></span><span>Speed <strong id="vop-velocity">—</strong></span><span>Travelled <strong id="vop-travelled">—</strong></span></div>
           </div>
           <div class="stage-caption"><span class="live-status"><span id="model-dot"></span><span id="model-status" role="status">LOADING MODEL</span></span></div>
           <div class="viewer-tools"><button class="round-button" id="zoom-in" aria-label="Zoom in" title="Zoom in">${icon('zoom-in')}</button><button class="round-button" id="zoom-out" aria-label="Zoom out" title="Zoom out">${icon('zoom-out')}</button><span class="tool-divider"></span><button class="round-button" id="reset-view" aria-label="Reset view" title="Reset view">${icon('rotate-ccw')}</button><button class="round-button" id="fullscreen" aria-label="Enter fullscreen" title="Fullscreen">${icon('maximize-2')}</button></div>
-          <div class="console-bottom"><div class="pose-control" role="group" aria-label="Robot pose"><button class="pose-button active" data-pose="stand" aria-pressed="true">Stand</button><button class="pose-button" data-pose="crouch" aria-pressed="false">Crouch</button><button class="pose-button" data-pose="run" aria-pressed="false">Run</button><button class="pose-button" data-pose="vop" aria-pressed="false">VOP-Nav</button></div><div class="drag-hint">${icon('rotate-3d')} Drag to orbit <span>·</span> Scroll to zoom</div><button id="auto-rotate" class="auto-button" aria-pressed="false">${icon('play')} <span>Auto-rotate</span></button></div>
+          <div class="console-bottom"><div class="pose-control" role="group" aria-label="Robot pose"><button disabled class="pose-button active" data-pose="stand" aria-pressed="true">Stand</button><button disabled class="pose-button" data-pose="crouch" aria-pressed="false">Crouch</button><button disabled class="pose-button" data-pose="run" aria-pressed="false">Run</button><button disabled class="pose-button" data-pose="vop" aria-pressed="false">VOP-Nav</button></div><div class="drag-hint">${icon('rotate-3d')} Drag to orbit <span>·</span> Scroll to zoom</div><button id="auto-rotate" class="auto-button" aria-pressed="false">${icon('play')} <span>Auto-rotate</span></button></div>
           <div class="run-controls" id="run-controls" role="group" aria-label="Running playback" hidden>
             <button class="run-pause" id="pause-run" aria-label="Pause running">Pause</button>
             <div class="run-timeline"><label for="run-progress">Recorded motion</label><input id="run-progress" type="range" min="0" max="10" step="0.02" value="0" aria-label="Running playback position"></div>
@@ -89,7 +95,7 @@ dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
 document.querySelector('#previous-figure').addEventListener('click',()=>selectFigure(selected-1));
 document.querySelector('#next-figure').addEventListener('click',()=>selectFigure(selected+1));
 dialog.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')selectFigure(selected-1);if(e.key==='ArrowRight')selectFigure(selected+1);});
-import('./robot.js').then(m=>m.initRobot()).catch(error=>{console.error(error);document.querySelector('#loading-label').textContent='The 3D viewer could not start. Please reload in a WebGL-enabled browser.';document.querySelector('#model-status').textContent='VIEWER UNAVAILABLE';});
+export function startViewer(viewer){viewer.then(m=>m.initRobot()).catch(error=>{console.error(error);document.querySelector('#loading-label').textContent='The 3D viewer could not start. Please reload in a WebGL-enabled browser.';document.querySelector('#model-status').textContent='VIEWER UNAVAILABLE';document.querySelector('#loading-label').hidden=false;});}
 
 mountPortfolio();
 mountHomeMotion();
