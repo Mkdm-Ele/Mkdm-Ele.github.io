@@ -4,7 +4,7 @@ export function mountPortfolio(){
   const doc=document;
   doc.querySelector('#app').classList.add('portfolio');
   const cards = [...doc.querySelectorAll('.research-card')];
-  const photos = ['vop-real-world.png','lingbot-vla-pipeline.svg'];
+  const photos = ['vop-pipeline.png','robbyant-challenge.png'];
   const projects = [
     {
       title:'VOP-Nav',
@@ -67,7 +67,7 @@ export function mountPortfolio(){
   cards.forEach((card,i)=>{
     const cover=doc.createElement('button');
     cover.className='project-cover';
-    cover.innerHTML='<img alt="" src="/assets/'+photos[i]+'">';
+    cover.innerHTML='<img alt="" loading="lazy" decoding="async" fetchpriority="low" src="/assets/'+photos[i]+'">';
     const button=doc.createElement('button');
     button.className='expand-project';
     const label=i?'Explore training':'Explore figures';
@@ -96,13 +96,20 @@ export function mountPortfolio(){
     detail.className='project-details';
     detail.id='details-'+i;
     if(card.id==='lingbot'){
+      // Original banner from https://hackertrip.space/hackathon/d6d5f7fc-5bfb-4582-8736-72828960e626
+      const banner=doc.createElement('a');
+      banner.className='challenge-banner';
+      banner.href='https://tianchi.aliyun.com/competition/entrance/532514/introduction';
+      banner.target='_blank';
+      banner.rel='noopener noreferrer';
+      banner.innerHTML='<img src="/assets/'+photos[i]+'" loading="lazy" width="2880" height="660" alt="Robbyant Embodied AI Challenge · 蚂蚁灵波具身大模型挑战赛">';
       const figure=doc.createElement('a');
       figure.className='pipeline-figure';
-      figure.href='/assets/'+photos[i];
+      figure.href='/assets/lingbot-vla-pipeline.svg';
       figure.target='_blank';
       figure.rel='noopener';
       figure.innerHTML='<img src="'+figure.href+'" width="1200" height="720" alt="LingBot-VLA task mixture, post-training, deployment and real-time chunking"><span>Open full-size figure ↗</span>';
-      detail.append(figure);
+      detail.append(banner,figure);
     }
     card.querySelectorAll('.research-summary,.figure-gallery,.method,.challenge-result').forEach(el=>detail.append(el));
     card.append(cover,detail);

@@ -180,3 +180,9 @@
 }
 
 .research-card + .research-card { margin-top: 42px; }
+
+/* Keep the research section in place as the opening clip becomes interactive. */
+.robot-console:has(#viewer-loading:not(.loaded)) .run-controls.preview-controls[hidden] {
+  display:grid;
+  visibility:hidden;
+}

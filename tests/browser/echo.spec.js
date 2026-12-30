@@ -5,7 +5,7 @@ test('motion echo works on paused recordings, seeks and clears on Stand',async({
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.emulateMedia({reducedMotion:'reduce'});
- await page.goto('/');
+ await page.goto('/?robot=go2');
  const echo=page.locator('#motion-echo');
  const pose=name=>page.locator('[data-pose='+name+']');
  // Transparent edges can round to adjacent RGB values on successive frames.

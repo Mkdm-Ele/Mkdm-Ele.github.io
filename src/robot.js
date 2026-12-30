@@ -7,7 +7,7 @@ import { loadG1 } from './g1.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {loadGo2,upgradeGo2} from './go2.js';
-import {initialModel} from './model-assets.js';
+import {initialModel,initialMotion,defaultRun} from './model-assets.js';
 import { parseEpisode, sampleEpisode, createEpisodeSample } from './vop-episode.js';
 import { createEpisodeScene } from './vop-scene.js';
 import { createPerceptionMap } from './vop-perception.js';
@@ -161,6 +161,7 @@ export function initRobot() {
   if(mode==='stand'&&!humanoid){
    robotRoot.position.x=robotRoot.position.z=0;
   }
+  const changeFraming=humanoid&&(mode==='run')!==(next==='run');
   const wasNav = mode === 'vop';
   mode = next;
   const nav = mode === 'vop', playing = nav || mode === 'run' || mode==='walk';
@@ -204,7 +205,7 @@ export function initRobot() {
    updateEpisodeFrame();setVopView('overview');perception?.show();
   } else if(humanoid){
    g1.pose(robotRoot,mode,0);
-   if(wasNav)reset();
+   if(wasNav||changeFraming)reset();
   } else if (wasNav) {
    robotRoot.position.set(0,0,0);robotRoot.rotation.set(-Math.PI/2,0,0);applyAngles(currentAngles);reset();
   }
@@ -340,9 +341,7 @@ export function initRobot() {
    if(g1)g1.root.visible=next;
    gaitButton.dataset.pose=next?'walk':'crouch';
    gaitButton.textContent=next?'Walk':'Crouch';
-   target.y=next ? .61 : .19;
-   if(next)defaultPosition.set(2.80,1.15,1.74);
-   else defaultPosition.set(1.03,.68,1.18);
+
    grid.scale.setScalar(next?1.55:1);
    controls.maxDistance=next?7:3.5;
    viewport.setAttribute('aria-label',viewport.getAttribute('aria-label').replace(/Go2|G1/,next?'G1':'Go2'));
@@ -350,8 +349,15 @@ export function initRobot() {
    loading.classList.toggle('loaded',next||ready);
    document.querySelector('#model-dot').classList.add('ready');
    label.hidden=true;
-   setMode('stand');
-   reset();
+   if(defaultRun&&!changing&&humanoid){
+    setMode('run');
+    paused=reducedMotion.matches;
+    lastFrameTime=undefined;
+    updateRunStatus();
+   }else{
+    setMode('stand');
+    reset();
+   }
    if(animate){
     try{blueprint.start(button.dataset.model,next?g1.names.length:GO2_JOINTS.length);}
     catch(error){blueprint.stop();console.warn('Blueprint unavailable',error);}
@@ -403,7 +409,18 @@ export function initRobot() {
  controls.addEventListener('change',checkDetail);
  document.addEventListener('fullscreenchange',checkDetail);
 
- const reset = () => { if(mode==='vop'){vopScene.fit();return;} camera.up.set(0,1,0);camera.position.copy(defaultPosition).sub(target).multiplyScalar(viewFit).add(target); controls.target.copy(target); controls.update(); };
+ const reset=()=>{
+  if(mode==='vop'){vopScene.fit();return;}
+  const close=humanoid&&mode==='run';
+  target.y=close ? .89 : humanoid ? .61 : .19;
+  if(close)defaultPosition.set(1.50,1.24,1.12);
+  else if(humanoid)defaultPosition.set(2.80,1.15,1.74);
+  else defaultPosition.set(1.03,.68,1.18);
+  camera.up.set(0,1,0);
+  camera.position.copy(defaultPosition).sub(target).multiplyScalar(viewFit).add(target);
+  controls.target.copy(target);
+  controls.update();
+ };
  const zoom = factor => {
   const offset = camera.position.clone().sub(controls.target);
   offset.setLength(THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance));
@@ -413,10 +430,11 @@ export function initRobot() {
  document.querySelector('#zoom-in').addEventListener('click', () => zoom(.85));
  document.querySelector('#zoom-out').addEventListener('click', () => zoom(1.18));
  const rotateButton = document.querySelector('#auto-rotate');
- const initialSelection=new URLSearchParams(location.search);
+
  selectModel(modelButtons.find(b=>b.dataset.model===initialModel)).then(()=>{
    checkDetail();
-   const motion=initialSelection.get('motion');
+   const motion=initialMotion;
+   if(defaultRun)return;
    if(motion==='run'||motion==='vop'||(humanoid&&motion==='walk'))document.querySelector('[data-pose="'+motion+'"]').click();
   });
  rotateButton.addEventListener('click', () => {

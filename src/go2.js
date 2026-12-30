@@ -1,3 +1,4 @@
+import {addGo2Light} from './robot-lights.js';
 import * as THREE from 'three';
 import URDFLoader from 'urdf-loader';
 import {unpack} from './model-assets.js';
@@ -46,7 +47,9 @@ export async function loadGo2(){
   }
   done(templates.get(file).clone());
  };
- return loader.parse(urdf);
+ const robot=loader.parse(urdf);
+ addGo2Light(robot.links.base);
+ return robot;
 }
 
 // Links, joints and the current motion remain intact during the upgrade.

@@ -156,7 +156,7 @@ test('homepage keeps the Go2 viewer and research gallery alongside the new blog'
   await mockApi(page);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto('/');
+  await page.goto('/?robot=go2');
   await expect(page.locator('#intro-title')).toHaveText('Hi, I’m Mkdm-Ele.');
   await expect(page.locator('.topic-line li')).toHaveText(['Reinforcement Learning','Navigation','Manipulation']);
   await expect(page.locator('.identity-sub')).toContainText('Incoming graduate student');

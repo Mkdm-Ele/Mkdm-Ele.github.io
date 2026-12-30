@@ -1,7 +1,9 @@
 .pipeline-figure{display:block;margin-bottom:18px;cursor:zoom-in}
 .pipeline-figure img{width:100%;height:auto;border:1px solid #d4dee6;border-radius:8px}
 .pipeline-figure span{display:block;text-align:right;color:var(--accent-ink);font-size:13px;margin-top:7px}
-#lingbot .project-cover img{object-fit:contain;background:white}
+#lingbot .project-cover img{object-fit:cover;object-position:100% 50%;background:#03110d}
+#lingbot .challenge-banner{display:block;overflow:hidden;border-radius:9px;margin-bottom:14px}
+#lingbot .challenge-banner img{display:block;width:100%;height:auto}
 .portfolio .home{--raised:5px 8px 20px #34455c14,-5px -5px 16px #ffffffd9;max-width:1200px;padding-bottom:56px}
 .portfolio .home .site-header{height:64px}
 .portfolio .section-label{margin-bottom:14px;font-size:11px}

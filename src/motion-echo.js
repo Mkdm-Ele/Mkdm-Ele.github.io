@@ -27,7 +27,7 @@ export function createMotionEcho(scene,root,applyAngles){
   if(time===lastTime)return;
   const nav=mode==='vop';
   if(!parts.length){
-   root.traverseVisible(node=>{if(node.isMesh)parts.push(node);});
+   root.traverseVisible(node=>{if(node.isMesh&&!node.userData.indicator)parts.push(node);});
    for(const {group,material} of layers){
     for(const part of parts){
      const ghost=new THREE.Mesh(part.geometry,material);

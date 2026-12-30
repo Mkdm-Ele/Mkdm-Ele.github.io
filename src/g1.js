@@ -1,3 +1,4 @@
+import {addG1Lights} from './robot-lights.js';
 import * as THREE from 'three';
 
 import {modelBytes,unpack} from './model-assets.js';
@@ -27,6 +28,7 @@ export async function loadG1(){
    visor.position.set(.007,0,.436);
    visor.scale.set(.053,.048,.061);
    node.add(visor);
+   addG1Lights(node);
   }
   for(const [vertices,faces,paint] of body.meshes||[]){
    const positions=Float32Array.from(new Int16Array(buffer,offset,vertices*3),v=>v/10000);

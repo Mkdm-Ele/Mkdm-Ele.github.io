@@ -5,7 +5,7 @@ const motion = '**/models/go2/motions/run.csv';
 const csv = await readFile('public/models/go2/motions/run.csv', 'utf8');
 async function openRobot(page) {
  await page.route('https://*.supabase.co/**', route => route.fulfill({ contentType: 'application/json', body: '[]' }));
- await page.goto('/');
+ await page.goto('/?robot=go2');
  await page.locator('#playground').scrollIntoViewIfNeeded();
  await expect(page.locator('#model-status')).toHaveText('READY TO EXPLORE', { timeout: 25000 });
 }

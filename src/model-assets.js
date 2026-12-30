@@ -1,6 +1,9 @@
 const pending=new Map();
 const versions=__MODEL_VERSIONS__;
-export const initialModel=new URLSearchParams(location.search).get('robot')==='g1'?'g1':'go2';
+const selection=new URLSearchParams(location.search);
+export const initialModel=selection.get('robot')==='go2'?'go2':'g1';
+export const defaultRun=!selection.has('robot')&&!selection.has('motion');
+export const initialMotion=defaultRun?'run':selection.get('motion');
 
 async function download(path){
  const url='/models/'+path+'?v='+versions[path];

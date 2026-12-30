@@ -4,7 +4,7 @@ const endpoint='**/motions/vop-nav/episode.json';
 const recording=await readFile('public/models/go2/motions/vop-nav/episode.json','utf8');
 async function open(page){
  await page.route('https://*.supabase.co/**',route=>route.fulfill({contentType:'application/json',body:'[]'}));
- await page.goto('/');await page.locator('#playground').scrollIntoViewIfNeeded();
+ await page.goto('/?robot=go2');await page.locator('#playground').scrollIntoViewIfNeeded();
  await expect(page.locator('#model-status')).toHaveText('READY TO EXPLORE',{timeout:25000});
 }
 async function seek(page,time){
